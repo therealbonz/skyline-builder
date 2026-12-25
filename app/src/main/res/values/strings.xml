@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skyline Builder</string>
+    <string name="build_bar_title">BUILD</string>
+    <string name="cancel">Cancel</string>
+    <string name="upgrade">Upgrade</string>
+    <string name="demolish">Demolish</string>
+    <string name="collect">Collect</string>
+    <string name="goals">Goals</string>
+    <string name="rush_ready">RUSH ×2</string>
+    <string name="close">Close</string>
+</resources>

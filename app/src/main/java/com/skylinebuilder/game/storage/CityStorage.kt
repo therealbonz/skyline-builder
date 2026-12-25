@@ -1,0 +1,118 @@
+package com.skylinebuilder.game.storage
+
+import android.content.Context
+import com.skylinebuilder.game.model.BuildingType
+import com.skylinebuilder.game.model.CityState
+import com.skylinebuilder.game.model.TimeOfDay
+import org.json.JSONArray
+import org.json.JSONObject
+
+class CityStorage(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun save(state: CityState, nowMs: Long = System.currentTimeMillis()) {
+        state.lastSavedTimestampMs = nowMs
+        prefs.edit().putString(KEY_STATE, serialize(state)).apply()
+    }
+
+    fun load(): CityState {
+        val raw = prefs.getString(KEY_STATE, null) ?: return CityState()
+        return try {
+            deserialize(raw)
+        } catch (_: Exception) {
+            CityState()
+        }
+    }
+
+    fun clear() {
+        prefs.edit().remove(KEY_STATE).apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "skyline_builder_save"
+        private const val KEY_STATE = "city_state_v1"
+
+        fun serialize(state: CityState): String {
+            val root = JSONObject()
+            root.put("cash", state.cash)
+            root.put("runEarnings", state.runEarnings)
+            root.put("lifetimeEarnings", state.lifetimeEarnings)
+            root.put("goldenPermits", state.goldenPermits)
+            root.put("totalBuildingsBuilt", state.totalBuildingsBuilt)
+            root.put("totalUpgrades", state.totalUpgrades)
+            root.put("totalTaps", state.totalTaps)
+            root.put("rushChargeSeconds", state.rushChargeSeconds)
+            root.put("rushActiveRemainingSec", state.rushActiveRemainingSec)
+            root.put("timeOfDay", state.timeOfDay.name)
+            root.put("hapticsEnabled", state.hapticsEnabled)
+            root.put("lastSavedTimestampMs", state.lastSavedTimestampMs)
+
+            val goalsArr = JSONArray()
+            for (id in state.claimedGoalIds) {
+                goalsArr.put(id)
+            }
+            root.put("claimedGoalIds", goalsArr)
+
+            val plotsArr = JSONArray()
+            for (plot in state.plots) {
+                val p = JSONObject()
+                p.put("row", plot.row)
+                p.put("col", plot.col)
+                p.put("buildingType", plot.buildingType?.id ?: JSONObject.NULL)
+                p.put("level", plot.level)
+                p.put("investedCost", plot.investedCost)
+                p.put("constructionRemainingSec", plot.constructionRemainingSec)
+                p.put("constructionTotalSec", plot.constructionTotalSec)
+                p.put("treeSeed", plot.treeSeed)
+                plotsArr.put(p)
+            }
+            root.put("plots", plotsArr)
+            return root.toString()
+        }
+
+        fun deserialize(json: String): CityState {
+            val root = JSONObject(json)
+            val state = CityState(
+                cash = root.optDouble("cash", CityState.STARTING_CASH).coerceAtLeast(0.0),
+                runEarnings = root.optDouble("runEarnings", 0.0).coerceAtLeast(0.0),
+                lifetimeEarnings = root.optDouble("lifetimeEarnings", 0.0).coerceAtLeast(0.0),
+                goldenPermits = root.optInt("goldenPermits", 0).coerceAtLeast(0),
+                totalBuildingsBuilt = root.optInt("totalBuildingsBuilt", 0).coerceAtLeast(0),
+                totalUpgrades = root.optInt("totalUpgrades", 0).coerceAtLeast(0),
+                totalTaps = root.optInt("totalTaps", 0).coerceAtLeast(0),
+                rushChargeSeconds = root.optDouble("rushChargeSeconds", 0.0).coerceAtLeast(0.0),
+                rushActiveRemainingSec = root.optDouble("rushActiveRemainingSec", 0.0).coerceAtLeast(0.0),
+                timeOfDay = TimeOfDay.fromName(root.optString("timeOfDay", TimeOfDay.DAY.name)),
+                hapticsEnabled = root.optBoolean("hapticsEnabled", true),
+                lastSavedTimestampMs = root.optLong("lastSavedTimestampMs", 0L)
+            )
+
+            val goalsArr = root.optJSONArray("claimedGoalIds")
+            if (goalsArr != null) {
+                for (i in 0 until goalsArr.length()) {
+                    val id = goalsArr.optString(i, "")
+                    if (id.isNotEmpty()) state.claimedGoalIds.add(id)
+                }
+            }
+
+            val plotsArr = root.optJSONArray("plots")
+            if (plotsArr != null) {
+                for (i in 0 until plotsArr.length()) {
+                    val p = plotsArr.optJSONObject(i) ?: continue
+                    val r = p.optInt("row", -1)
+                    val c = p.optInt("col", -1)
+                    val plot = state.getPlot(r, c) ?: continue
+                    val typeId = if (p.isNull("buildingType")) null else p.optString("buildingType", "")
+                    val type = typeId?.let { BuildingType.fromId(it) }
+                    plot.buildingType = type
+                    plot.level = if (type != null) p.optInt("level", 1).coerceAtLeast(1) else 0
+                    plot.investedCost = if (type != null) p.optDouble("investedCost", 0.0).coerceAtLeast(0.0) else 0.0
+                    plot.constructionRemainingSec = if (type != null) p.optDouble("constructionRemainingSec", 0.0).coerceAtLeast(0.0) else 0.0
+                    plot.constructionTotalSec = if (type != null) p.optDouble("constructionTotalSec", 0.0).coerceAtLeast(0.0) else 0.0
+                    plot.treeSeed = p.optInt("treeSeed", plot.treeSeed)
+                }
+            }
+            return state
+        }
+    }
+}

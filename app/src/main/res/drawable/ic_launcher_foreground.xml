@@ -1,0 +1,47 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Floating island slab -->
+    <path
+        android:fillColor="#8C6442"
+        android:pathData="M24,68 L54,84 L84,68 L84,74 L54,90 L24,74 Z" />
+    <path
+        android:fillColor="#6AB35A"
+        android:pathData="M54,52 L84,68 L54,84 L24,68 Z" />
+    <!-- Tall teal skyline tower -->
+    <path
+        android:fillColor="#2E95B3"
+        android:pathData="M42,36 L54,42 L54,70 L42,64 Z" />
+    <path
+        android:fillColor="#1F6C82"
+        android:pathData="M54,42 L66,36 L66,64 L54,70 Z" />
+    <path
+        android:fillColor="#6FD6EA"
+        android:pathData="M54,30 L66,36 L54,42 L42,36 Z" />
+    <!-- Golden spire -->
+    <path
+        android:fillColor="#FFD15C"
+        android:pathData="M53,20 L55,20 L55,36 L53,36 Z" />
+    <path
+        android:fillColor="#FFE88A"
+        android:pathData="M54,19m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+    <!-- Warm cozy cottage on left -->
+    <path
+        android:fillColor="#F5E7CE"
+        android:pathData="M30,57 L39,62 L39,71 L30,66 Z" />
+    <path
+        android:fillColor="#DAC6A8"
+        android:pathData="M39,62 L48,57 L48,66 L39,71 Z" />
+    <path
+        android:fillColor="#D96B43"
+        android:pathData="M39,49 L49,57 L39,62 L29,57 Z" />
+    <!-- Golden coin sparkle on right -->
+    <path
+        android:fillColor="#F5A623"
+        android:pathData="M73,54m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+    <path
+        android:fillColor="#FFE082"
+        android:pathData="M73,54m-4.8,0a4.8,4.8 0,1 1,9.6 0a4.8,4.8 0,1 1,-9.6 0" />
+</vector>
