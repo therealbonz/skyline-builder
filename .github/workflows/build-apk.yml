@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,8 +30,26 @@ jobs:
       - name: Run unit tests and build debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
 
+      - name: Rename debug APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/SkylineBuilder-debug.apk
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: SkylineBuilder-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/SkylineBuilder-debug.apk
+
+      - name: Publish latest APK release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Skyline Builder (Latest Debug APK)
+          body: |
+            Automated debug APK build from `main`.
+
+            Direct download link (no login required):
+            `https://github.com/therealbonz/skyline-builder/releases/download/latest/SkylineBuilder-debug.apk`
+          files: app/build/outputs/apk/debug/SkylineBuilder-debug.apk
+          prerelease: false
+          make_latest: true
