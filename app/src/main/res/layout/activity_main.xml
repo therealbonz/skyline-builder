@@ -107,12 +107,32 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Goals Button -->
+        <!-- Research / Perks Button -->
+        <FrameLayout
+            android:id="@+id/btnPerks"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_hud_pill"
+            android:clickable="true"
+            android:contentDescription="City Perks"
+            android:elevation="6dp"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_perks" />
+        </FrameLayout>
+
+        <!-- Goals / Daily / Stats Hub Button -->
         <FrameLayout
             android:id="@+id/btnGoals"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:layout_marginStart="8dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="5dp"
             android:background="@drawable/bg_hud_pill"
             android:clickable="true"
             android:contentDescription="@string/goals"
@@ -120,19 +140,19 @@
             android:focusable="true">
 
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:layout_gravity="center"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_trophy" />
 
             <View
                 android:id="@+id/goalBadgeDot"
-                android:layout_width="12dp"
-                android:layout_height="12dp"
+                android:layout_width="11dp"
+                android:layout_height="11dp"
                 android:layout_gravity="top|end"
-                android:layout_marginTop="6dp"
-                android:layout_marginEnd="6dp"
+                android:layout_marginTop="5dp"
+                android:layout_marginEnd="5dp"
                 android:background="@drawable/bg_badge_dot"
                 android:visibility="gone" />
         </FrameLayout>
@@ -140,9 +160,9 @@
         <!-- Time of Day Toggle -->
         <FrameLayout
             android:id="@+id/btnTimeOfDay"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:layout_marginStart="6dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="5dp"
             android:background="@drawable/bg_hud_pill"
             android:clickable="true"
             android:contentDescription="Switch lighting"
@@ -151,19 +171,19 @@
 
             <ImageView
                 android:id="@+id/ivTimeIcon"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
                 android:layout_gravity="center"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_sun" />
         </FrameLayout>
 
-        <!-- Settings / Menu Button -->
+        <!-- Settings / Themes / Weather Button -->
         <FrameLayout
             android:id="@+id/btnSettings"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:layout_marginStart="6dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="5dp"
             android:background="@drawable/bg_hud_pill"
             android:clickable="true"
             android:contentDescription="Settings"
@@ -171,8 +191,8 @@
             android:focusable="true">
 
             <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
                 android:layout_gravity="center"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_settings" />
@@ -239,6 +259,27 @@
         android:textSize="12sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/topHud" />
+
+    <!-- Festival Boom Event Pill -->
+    <TextView
+        android:id="@+id/tvFestivalPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_shop_card_selected"
+        android:elevation="6dp"
+        android:fontFamily="sans-serif-black"
+        android:paddingStart="12dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="5dp"
+        android:text="Festival: Bakery ×3.0 • 20s"
+        android:textColor="@color/brand_amber_dark"
+        android:textSize="12sp"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/goalPill" />
 
     <!-- Rush Hour Floating Boost Button -->
     <com.google.android.material.button.MaterialButton

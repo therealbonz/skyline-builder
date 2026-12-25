@@ -64,6 +64,9 @@ object IsometricRenderer {
             BuildingType.TECH_HUB -> drawTechHub(canvas, cx, baseY, unit, extraFloors, level, isNight, isSunset, animTimeSec)
             BuildingType.SKYLINE_SPIRE -> drawSkylineSpire(canvas, cx, baseY, unit, extraFloors, level, isNight, isSunset, animTimeSec)
             BuildingType.SOLAR_ARCOLOGY -> drawSolarArcology(canvas, cx, baseY, unit, level, isNight, isSunset, animTimeSec)
+            BuildingType.FLOATING_OBSERVATORY -> drawFloatingObservatory(canvas, cx, baseY, unit, level, isNight, isSunset, animTimeSec)
+            BuildingType.ORBITAL_ELEVATOR -> drawOrbitalElevator(canvas, cx, baseY, unit, level, isNight, isSunset, animTimeSec)
+            BuildingType.CRYSTAL_CITADEL -> drawCrystalCitadel(canvas, cx, baseY, unit, level, isNight, isSunset, animTimeSec)
         }
 
         // Golden milestone pennant on upgraded buildings (Lv 5+)
@@ -84,6 +87,9 @@ object IsometricRenderer {
         BuildingType.TECH_HUB -> 2.15f + extraFloors * 0.28f
         BuildingType.SKYLINE_SPIRE -> 2.85f + extraFloors * 0.30f
         BuildingType.SOLAR_ARCOLOGY -> 2.45f
+        BuildingType.FLOATING_OBSERVATORY -> 2.65f
+        BuildingType.ORBITAL_ELEVATOR -> 3.35f
+        BuildingType.CRYSTAL_CITADEL -> 3.15f
     }
 
     private fun drawCottage(
@@ -513,6 +519,136 @@ object IsometricRenderer {
         canvas.drawCircle(cx, orbY, u * 0.24f, fillPaint)
         fillPaint.color = if (level >= 5) 0xFFFFEA8A.toInt() else 0xFFBAFFF0.toInt()
         canvas.drawCircle(cx, orbY, u * 0.13f, fillPaint)
+    }
+
+    private fun drawFloatingObservatory(
+        canvas: Canvas, cx: Float, baseY: Float, u: Float,
+        level: Int, isNight: Boolean, isSunset: Boolean, t: Float
+    ) {
+        // Pedestal ring base on island
+        drawIsoDiamond(canvas, cx, baseY, u * 0.68f, u * 0.34f, tint(0xFF7D6CA8, isNight, isSunset))
+        // Glowing levitation energy ring
+        val hover = sin(t * 2.2f) * u * 0.08f
+        strokePaint.color = 0xFFFFD86E.toInt()
+        strokePaint.strokeWidth = (u * 0.055f).coerceAtLeast(2f)
+        canvas.drawOval(cx - u * 0.56f, baseY - u * 0.34f, cx + u * 0.56f, baseY + u * 0.10f, strokePaint)
+
+        // Hovering marble observatory body
+        val by = baseY - u * 0.72f + hover
+        drawIsoBox(
+            canvas, cx, by, u * 0.52f, u * 0.26f, u * 0.68f,
+            top = tint(0xFFEBE4F7, isNight, isSunset),
+            left = tint(0xFFF6F1FF, isNight, isSunset),
+            right = tint(0xFFD5CBE8, isNight, isSunset)
+        )
+        // Rotating brass telescope dome
+        val domeY = by - u * 0.76f
+        fillPaint.color = tint(0xFF8C6CE6, isNight, isSunset)
+        canvas.drawArc(cx - u * 0.44f, domeY - u * 0.44f, cx + u * 0.44f, domeY + u * 0.34f, 180f, 180f, true, fillPaint)
+        // Brass dome trim + telescope barrel
+        strokePaint.color = if (level >= 5) 0xFFFFEA8A.toInt() else 0xFFFFCA45.toInt()
+        strokePaint.strokeWidth = (u * 0.06f).coerceAtLeast(2f)
+        val aimX = cx + cos(t * 0.8f) * u * 0.42f
+        val aimY = domeY - u * 0.48f + sin(t * 1.1f) * u * 0.08f
+        canvas.drawLine(cx, domeY - u * 0.16f, aimX, aimY, strokePaint)
+        // Star glow tip
+        fillPaint.color = 0xFFFFF5B8.toInt()
+        canvas.drawCircle(aimX, aimY, u * 0.065f, fillPaint)
+
+        // Orbiting golden astrolabe ring
+        strokePaint.color = Color.argb(180, 255, 224, 120)
+        strokePaint.strokeWidth = (u * 0.032f).coerceAtLeast(1.3f)
+        canvas.drawOval(cx - u * 0.72f, by - u * 0.55f, cx + u * 0.72f, by - u * 0.18f, strokePaint)
+    }
+
+    private fun drawOrbitalElevator(
+        canvas: Canvas, cx: Float, baseY: Float, u: Float,
+        level: Int, isNight: Boolean, isSunset: Boolean, t: Float
+    ) {
+        // Heavy launchpad anchor
+        drawIsoDiamond(canvas, cx, baseY, u * 0.74f, u * 0.37f, tint(0xFF566B8C, isNight, isSunset))
+        drawIsoBox(
+            canvas, cx, baseY, u * 0.58f, u * 0.29f, u * 0.44f,
+            top = tint(0xFF7FA6E6, isNight, isSunset),
+            left = tint(0xFFE6EEF9, isNight, isSunset),
+            right = tint(0xFFB5C7E0, isNight, isSunset)
+        )
+        // Dual angled stabilizer pylons
+        val topY = baseY - u * 2.95f
+        strokePaint.color = tint(0xFF3E78D6, isNight, isSunset)
+        strokePaint.strokeWidth = (u * 0.065f).coerceAtLeast(2.2f)
+        canvas.drawLine(cx - u * 0.46f, baseY - u * 0.38f, cx - u * 0.08f, baseY - u * 1.45f, strokePaint)
+        canvas.drawLine(cx + u * 0.46f, baseY - u * 0.38f, cx + u * 0.08f, baseY - u * 1.45f, strokePaint)
+
+        // Central space tether cable reaching skyward
+        strokePaint.color = tint(0xFFDCEBFF, isNight, isSunset)
+        strokePaint.strokeWidth = (u * 0.07f).coerceAtLeast(2.4f)
+        canvas.drawLine(cx, baseY - u * 0.42f, cx, topY, strokePaint)
+
+        // Ascending glowing cargo pod
+        val podFrac = (t * 0.35f) % 1f
+        val podY = baseY - u * 0.62f - podFrac * u * 2.15f
+        fillPaint.color = if (level >= 5) 0xFFFFD84D.toInt() else 0xFF63D9FF.toInt()
+        canvas.drawRoundRect(cx - u * 0.16f, podY - u * 0.10f, cx + u * 0.16f, podY + u * 0.10f, 6f, 6f, fillPaint)
+        // Orbital halo crown
+        val pulse = 0.6f + 0.4f * sin(t * 4f)
+        fillPaint.color = Color.argb((pulse * 180).toInt(), 110, 210, 255)
+        canvas.drawCircle(cx, topY, u * 0.18f, fillPaint)
+        fillPaint.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(cx, topY, u * 0.08f, fillPaint)
+    }
+
+    private fun drawCrystalCitadel(
+        canvas: Canvas, cx: Float, baseY: Float, u: Float,
+        level: Int, isNight: Boolean, isSunset: Boolean, t: Float
+    ) {
+        // Radiant octagonal crystal terrace
+        drawIsoDiamond(canvas, cx, baseY, u * 0.78f, u * 0.39f, tint(0xFF287F9C, isNight, isSunset))
+        drawIsoBox(
+            canvas, cx, baseY, u * 0.54f, u * 0.27f, u * 0.54f,
+            top = tint(0xFF70F0FF, isNight, isSunset),
+            left = tint(0xFF39C6E0, isNight, isSunset),
+            right = tint(0xFF1D89A6, isNight, isSunset)
+        )
+        // Central soaring prismatic crystal spire
+        val apexY = baseY - u * 2.75f
+        val midY = baseY - u * 0.50f
+        path.reset()
+        path.moveTo(cx, apexY)
+        path.lineTo(cx - u * 0.34f, midY)
+        path.lineTo(cx, midY + u * 0.20f)
+        path.close()
+        fillPaint.color = if (isNight) 0xFF6EF7FF.toInt() else 0xFF56E4FA.toInt()
+        canvas.drawPath(path, fillPaint)
+
+        path.reset()
+        path.moveTo(cx, apexY)
+        path.lineTo(cx + u * 0.34f, midY)
+        path.lineTo(cx, midY + u * 0.20f)
+        path.close()
+        fillPaint.color = if (isNight) 0xFF2AB8D9.toInt() else 0xFF1EA8CC.toInt()
+        canvas.drawPath(path, fillPaint)
+
+        // Bright crystal edge shimmer
+        strokePaint.color = Color.argb(210, 235, 255, 255)
+        strokePaint.strokeWidth = (u * 0.032f).coerceAtLeast(1.3f)
+        canvas.drawLine(cx, apexY, cx, midY + u * 0.20f, strokePaint)
+
+        // Orbiting diamond crystal shards
+        for (i in 0 until 3) {
+            val a = t * 1.9f + i * (2f * PI.toFloat() / 3f)
+            val gx = cx + cos(a) * u * 0.62f
+            val gy = baseY - u * 1.55f + sin(a) * u * 0.22f
+            val gr = u * 0.11f
+            fillPaint.color = if (level >= 5 && i == 0) 0xFFFFEA8A.toInt() else 0xFFB8FBFF.toInt()
+            path.reset()
+            path.moveTo(gx, gy - gr)
+            path.lineTo(gx + gr * 0.65f, gy)
+            path.lineTo(gx, gy + gr)
+            path.lineTo(gx - gr * 0.65f, gy)
+            path.close()
+            canvas.drawPath(path, fillPaint)
+        }
     }
 
     fun drawConstructionSite(

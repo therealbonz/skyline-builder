@@ -1,8 +1,10 @@
 package com.skylinebuilder.game.game
 
 import com.skylinebuilder.game.model.BuildingType
+import com.skylinebuilder.game.model.CityPerk
 import com.skylinebuilder.game.model.CityState
 import com.skylinebuilder.game.model.CityTier
+import com.skylinebuilder.game.model.FestivalEvent
 import com.skylinebuilder.game.model.PlotState
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -28,6 +30,8 @@ object CityEconomy {
     const val RUSH_CHARGE_DURATION_SEC = 60.0
     const val RUSH_ACTIVE_DURATION_SEC = 15.0
     const val RUSH_MULTIPLIER = 5.0
+    const val BASE_FESTIVAL_MULTIPLIER = 3.0
+    const val BASE_FESTIVAL_DURATION_SEC = 22.0
     const val MAX_BULK_UPGRADE_STEP = 100
 
     val MILESTONE_LEVELS = intArrayOf(5, 10, 25, 50)
@@ -41,6 +45,45 @@ object CityEconomy {
 
     fun isUnlocked(type: BuildingType, state: CityState): Boolean {
         return state.lifetimeEarnings >= type.unlockLifetimeEarnings
+    }
+
+    /** Effective construction time after applying the Faster Builders perk. */
+    fun getBuildTimeSeconds(type: BuildingType, state: CityState): Double {
+        if (type.buildTimeSeconds <= 0.0) return 0.0
+        val lvl = state.getPerkLevel(CityPerk.FASTER_BUILDERS)
+        val factor = (1.0 - lvl * 0.15).coerceAtLeast(0.25)
+        return type.buildTimeSeconds * factor
+    }
+
+    /** Effective Rush ×5 recharge time after applying the Express Lanes perk. */
+    fun getRushChargeDurationSeconds(state: CityState): Double {
+        val lvl = state.getPerkLevel(CityPerk.EXPRESS_LANES)
+        return (RUSH_CHARGE_DURATION_SEC - lvl * 7.0).coerceAtLeast(20.0)
+    }
+
+    /** Effective adjacency diversity bonus per unique neighbor type (+10% base, +5% per Bigger Synergy lvl). */
+    fun getAdjacencyStepPerUniqueType(state: CityState): Double {
+        val lvl = state.getPerkLevel(CityPerk.BIGGER_SYNERGY)
+        return ADJACENCY_BONUS_PER_UNIQUE_TYPE + lvl * 0.05
+    }
+
+    fun getFestivalMultiplier(state: CityState): Double {
+        val lvl = state.getPerkLevel(CityPerk.FESTIVAL_HOST)
+        return BASE_FESTIVAL_MULTIPLIER + lvl * 0.5
+    }
+
+    fun getFestivalDurationSeconds(state: CityState): Double {
+        val lvl = state.getPerkLevel(CityPerk.FESTIVAL_HOST)
+        return BASE_FESTIVAL_DURATION_SEC + lvl * 5.0
+    }
+
+    fun getPerkEffectSummary(perk: CityPerk, level: Int): String = when (perk) {
+        CityPerk.FASTER_BUILDERS -> "-${level * 15}% build time"
+        CityPerk.EXPRESS_LANES -> "-${level * 7}s Rush recharge"
+        CityPerk.GOLDEN_MAGNET -> "+${level * 25}% Delivery cash"
+        CityPerk.BIGGER_SYNERGY -> "+${10 + level * 5}% / unique neighbor"
+        CityPerk.TAP_MASTERY -> "+${level * 35}% tap bonus"
+        CityPerk.FESTIVAL_HOST -> "×${String.format(java.util.Locale.US, "%.1f", BASE_FESTIVAL_MULTIPLIER + level * 0.5)} (${(BASE_FESTIVAL_DURATION_SEC + level * 5).toInt()}s)"
     }
 
     /** Cost to expand the island grid from currentSize to currentSize + 1, or null if maxed. */
@@ -129,7 +172,7 @@ object CityEconomy {
 
     /**
      * District Diversity bonus: count unique built neighbor types orthogonally
-     * adjacent to this plot (excluding this plot's own type). +10% each, up to +40%.
+     * adjacent to this plot (excluding this plot's own type).
      */
     fun getAdjacencyUniqueTypes(state: CityState, plot: PlotState): Int {
         val selfType = plot.buildingType ?: return 0
@@ -145,7 +188,7 @@ object CityEconomy {
     }
 
     fun getAdjacencyMultiplier(state: CityState, plot: PlotState): Double {
-        return 1.0 + getAdjacencyUniqueTypes(state, plot) * ADJACENCY_BONUS_PER_UNIQUE_TYPE
+        return 1.0 + getAdjacencyUniqueTypes(state, plot) * getAdjacencyStepPerUniqueType(state)
     }
 
     fun getPermitMultiplier(goldenPermits: Int): Double {
@@ -158,19 +201,23 @@ object CityEconomy {
         return permitMult * rushMult * comboMultiplier.coerceAtLeast(1.0)
     }
 
-    /** Income/sec for a single plot including level, milestones, adjacency, and global multipliers. */
+    /** Income/sec for a single plot including level, milestones, adjacency, festival, and global multipliers. */
     fun getPlotIncomePerSec(
         state: CityState,
         plot: PlotState,
         comboMultiplier: Double = 1.0,
-        includeGlobal: Boolean = true
+        includeGlobal: Boolean = true,
+        activeFestival: FestivalEvent? = null
     ): Double {
         val type = plot.buildingType ?: return 0.0
         if (!plot.isBuilt) return 0.0
         val levelFactor = 1.0 + (plot.level.coerceAtLeast(1) - 1) * LEVEL_INCOME_STEP
         val milestoneFactor = getMilestoneMultiplier(plot.level)
         val adjacencyFactor = getAdjacencyMultiplier(state, plot)
-        val base = type.baseIncomePerSec * levelFactor * milestoneFactor * adjacencyFactor
+        val festivalFactor = if (activeFestival != null && activeFestival.buildingType == type) {
+            activeFestival.multiplier
+        } else 1.0
+        val base = type.baseIncomePerSec * levelFactor * milestoneFactor * adjacencyFactor * festivalFactor
         return if (includeGlobal) base * getGlobalMultiplier(state, comboMultiplier) else base
     }
 
@@ -178,28 +225,55 @@ object CityEconomy {
     fun getTotalIncomePerSec(
         state: CityState,
         comboMultiplier: Double = 1.0,
-        includeRush: Boolean = true
+        includeRush: Boolean = true,
+        activeFestival: FestivalEvent? = null
     ): Double {
         var sum = 0.0
         for (plot in state.plots) {
-            sum += getPlotIncomePerSec(state, plot, comboMultiplier = 1.0, includeGlobal = false)
+            sum += getPlotIncomePerSec(
+                state, plot, comboMultiplier = 1.0, includeGlobal = false, activeFestival = activeFestival
+            )
         }
         val permitMult = getPermitMultiplier(state.goldenPermits)
         val rushMult = if (includeRush && state.rushActiveRemainingSec > 0.0) RUSH_MULTIPLIER else 1.0
         return sum * permitMult * rushMult * comboMultiplier.coerceAtLeast(1.0)
     }
 
-    /** Instant cash payout when tapping a completed building. */
-    fun getTapBonus(state: CityState, plot: PlotState, comboMultiplier: Double = 1.0): Double {
-        val plotRate = getPlotIncomePerSec(state, plot, comboMultiplier = comboMultiplier)
+    /** Instant cash payout when tapping a completed building (boosted by Tap Mastery perk). */
+    fun getTapBonus(
+        state: CityState,
+        plot: PlotState,
+        comboMultiplier: Double = 1.0,
+        activeFestival: FestivalEvent? = null
+    ): Double {
+        val plotRate = getPlotIncomePerSec(state, plot, comboMultiplier = comboMultiplier, activeFestival = activeFestival)
         if (plotRate <= 0.0) return 0.0
-        return max(1.0, plotRate * 1.25)
+        val tapPerkMult = 1.0 + state.getPerkLevel(CityPerk.TAP_MASTERY) * 0.35
+        return max(1.0, plotRate * 1.25 * tapPerkMult)
     }
 
-    /** Reward cash for tapping a random Golden Delivery pop-up. */
+    /** Reward cash for tapping a random Golden Delivery pop-up (boosted by Golden Magnet perk). */
     fun getGoldenDeliveryReward(state: CityState): Double {
         val passiveRate = getTotalIncomePerSec(state, comboMultiplier = 1.0, includeRush = false)
-        return max(25.0, ceil(passiveRate * 22.0))
+        val perkMult = 1.0 + state.getPerkLevel(CityPerk.GOLDEN_MAGNET) * 0.25
+        return max(25.0, ceil(passiveRate * 22.0 * perkMult))
+    }
+
+    /** Daily streak reward for day 1..7 of the login calendar. */
+    fun getDailyReward(state: CityState, streakDay: Int): Double {
+        val day = streakDay.coerceIn(1, 7)
+        val passiveRate = getTotalIncomePerSec(state, comboMultiplier = 1.0, includeRush = false)
+        val base = when (day) {
+            1 -> 75.0
+            2 -> 150.0
+            3 -> 300.0
+            4 -> 600.0
+            5 -> 1_200.0
+            6 -> 2_500.0
+            else -> 6_000.0
+        }
+        val scaled = passiveRate * (25.0 + day * 15.0)
+        return ceil(max(base, scaled))
     }
 
     fun getDemolishRefund(plot: PlotState): Double {

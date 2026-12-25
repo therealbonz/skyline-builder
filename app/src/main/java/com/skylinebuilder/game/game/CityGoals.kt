@@ -103,6 +103,14 @@ object CityGoals {
             rewardCash = 3_000_000.0,
             targetValue = 1.0,
             progressProvider = { state -> state.plots.count { it.isBuilt && it.buildingType == BuildingType.SOLAR_ARCOLOGY }.toDouble() }
+        ),
+        GoalDefinition(
+            id = "build_citadel",
+            title = "Crystal Sovereign",
+            description = "Build the mythic Crystal Citadel landmark.",
+            rewardCash = 250_000_000.0,
+            targetValue = 1.0,
+            progressProvider = { state -> state.plots.count { it.isBuilt && it.buildingType == BuildingType.CRYSTAL_CITADEL }.toDouble() }
         )
     )
 

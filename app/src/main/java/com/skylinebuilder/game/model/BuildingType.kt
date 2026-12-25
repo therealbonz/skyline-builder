@@ -109,6 +109,36 @@ enum class BuildingType(
         buildTimeSeconds = 25.0,
         unlockLifetimeEarnings = 2_000_000.0,
         accentColorHex = 0xFF27A88C
+    ),
+    FLOATING_OBSERVATORY(
+        id = "floating_observatory",
+        displayName = "Observatory",
+        description = "Prestige marble dome hovering on golden rings.",
+        baseCost = 9_500_000.0,
+        baseIncomePerSec = 280_000.0,
+        buildTimeSeconds = 28.0,
+        unlockLifetimeEarnings = 8_000_000.0,
+        accentColorHex = 0xFF8C6CE6
+    ),
+    ORBITAL_ELEVATOR(
+        id = "orbital_elevator",
+        displayName = "Orbital Lift",
+        description = "Gleaming space tether lifting cargo to orbit.",
+        baseCost = 42_000_000.0,
+        baseIncomePerSec = 1_100_000.0,
+        buildTimeSeconds = 32.0,
+        unlockLifetimeEarnings = 35_000_000.0,
+        accentColorHex = 0xFF3E78D6
+    ),
+    CRYSTAL_CITADEL(
+        id = "crystal_citadel",
+        displayName = "Crystal Citadel",
+        description = "Mythic prismatic spire crowned with orbiting gems.",
+        baseCost = 190_000_000.0,
+        baseIncomePerSec = 4_500_000.0,
+        buildTimeSeconds = 36.0,
+        unlockLifetimeEarnings = 150_000_000.0,
+        accentColorHex = 0xFF1CC5DC
     );
 
     companion object {

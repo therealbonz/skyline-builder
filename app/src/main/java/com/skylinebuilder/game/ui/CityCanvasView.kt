@@ -82,6 +82,7 @@ class CityCanvasView @JvmOverloads constructor(
     var listener: Listener? = null
     var cityState: CityState = CityState()
     var activeDelivery: GoldenDelivery? = null
+    var activeFestival: com.skylinebuilder.game.model.FestivalEvent? = null
     var pendingBuildType: BuildingType? = null
         set(value) {
             field = value
@@ -371,6 +372,8 @@ class CityCanvasView @JvmOverloads constructor(
         drawFloatingTexts(canvas)
 
         canvas.restore()
+
+        drawWeatherAndFestivalOverlay(canvas)
 
         postInvalidateOnAnimation()
     }
@@ -692,13 +695,14 @@ class CityCanvasView @JvmOverloads constructor(
             fillPaint
         )
 
+        val theme = cityState.islandTheme
         path.reset()
         path.moveTo(leftX, leftY)
         path.lineTo(bottomX, bottomY)
         path.lineTo(bottomX, bottomY + cliffDepth)
         path.lineTo(leftX, leftY + cliffDepth * 0.78f)
         path.close()
-        fillPaint.color = IsometricRenderer.tint(0xFF9C724D, isNight, isSunset)
+        fillPaint.color = IsometricRenderer.tint(theme.cliffLeft, isNight, isSunset)
         canvas.drawPath(path, fillPaint)
 
         path.reset()
@@ -707,7 +711,7 @@ class CityCanvasView @JvmOverloads constructor(
         path.lineTo(rightX, rightY + cliffDepth * 0.78f)
         path.lineTo(bottomX, bottomY + cliffDepth)
         path.close()
-        fillPaint.color = IsometricRenderer.tint(0xFF7B573A, isNight, isSunset)
+        fillPaint.color = IsometricRenderer.tint(theme.cliffRight, isNight, isSunset)
         canvas.drawPath(path, fillPaint)
 
         // Golden stone rim for Metropolis tier
@@ -724,7 +728,7 @@ class CityCanvasView @JvmOverloads constructor(
         path.lineTo(bottomX, bottomY)
         path.lineTo(leftX, leftY)
         path.close()
-        fillPaint.color = IsometricRenderer.tint(0xFF76B865, isNight, isSunset)
+        fillPaint.color = IsometricRenderer.tint(theme.slabTop, isNight, isSunset)
         canvas.drawPath(path, fillPaint)
 
         // Bright emerald/gold pulse rim right after expanding land
@@ -786,6 +790,9 @@ class CityCanvasView @JvmOverloads constructor(
         val pulse = 0.55f + 0.45f * sin(animTimeSec * 4.5f)
         val n = cityState.gridSize
 
+        val theme = cityState.islandTheme
+        val festType = activeFestival?.buildingType
+
         // 1. Base grass & paved lot tiles
         for (r in 0 until n) {
             for (c in 0 until n) {
@@ -793,14 +800,21 @@ class CityCanvasView @JvmOverloads constructor(
                 val (cx, cy) = plotToIslandLocal(r, c)
                 val checker = (r + c) % 2 == 0
                 val grassColor = when {
-                    plot.buildingType != null -> if (checker) 0xFFD9D2C4 else 0xFFD0C9BA
-                    checker -> 0xFF8CC973
-                    else -> 0xFF7FBE67
+                    plot.buildingType != null -> if (checker) theme.padLight else theme.padDark
+                    checker -> theme.turfLight
+                    else -> theme.turfDark
                 }
                 IsometricRenderer.drawIsoDiamond(
                     canvas, cx, cy, tileHalfW * 0.96f, tileHalfH * 0.96f,
                     IsometricRenderer.tint(grassColor, isNight, isSunset)
                 )
+
+                // Golden halo under buildings boosted by an active Festival Boom!
+                if (festType != null && plot.isBuilt && plot.buildingType == festType) {
+                    strokePaint.color = Color.argb((125 + pulse * 120).toInt(), 255, 210, 75)
+                    strokePaint.strokeWidth = (tileHalfW * 0.08f).coerceAtLeast(2.4f)
+                    drawDiamondOutline(canvas, cx, cy, tileHalfW * 0.91f, tileHalfH * 0.91f)
+                }
 
                 // Highlights for build mode / move mode / selection
                 when {
@@ -836,8 +850,8 @@ class CityCanvasView @JvmOverloads constructor(
         // 2. Auto-tiled cobblestone roads connecting adjacent built plots
         val edges = getConnectedRoadEdges()
         val roadWidth = (tileHalfW * 0.34f).coerceAtLeast(7f)
-        val roadColor = IsometricRenderer.tint(0xFF9EA4AD, isNight, isSunset)
-        val paverColor = IsometricRenderer.tint(0xFFC8CDD4, isNight, isSunset)
+        val roadColor = IsometricRenderer.tint(theme.roadBed, isNight, isSunset)
+        val paverColor = IsometricRenderer.tint(theme.roadPaver, isNight, isSunset)
         for (e in edges) {
             val (x1, y1) = plotToIslandLocal(e[0], e[1])
             val (x2, y2) = plotToIslandLocal(e[2], e[3])
@@ -1018,6 +1032,7 @@ class CityCanvasView @JvmOverloads constructor(
             canvas.drawLine(cx, cy - s * 0.6f, cx, cy + s * 0.6f, strokePaint)
             return
         }
+        val theme = cityState.islandTheme
         val seed = abs(plot.treeSeed) % 10
         if (seed < 4) {
             val sway = sin(animTimeSec * 1.4f + plot.treeSeed) * u * 0.015f
@@ -1025,13 +1040,74 @@ class CityCanvasView @JvmOverloads constructor(
             val ty = cy + (if (seed < 2) -0.04f else 0.08f) * u
             fillPaint.color = IsometricRenderer.tint(0xFF6B4C35, isNight, isSunset)
             canvas.drawRect(tx - u * 0.03f, ty - u * 0.14f, tx + u * 0.03f, ty, fillPaint)
-            fillPaint.color = IsometricRenderer.tint(if (seed % 2 == 0) 0xFF4F9A57 else 0xFF5FB05D, isNight, isSunset)
+            val treeColor = theme.treeColors[seed % theme.treeColors.size]
+            fillPaint.color = IsometricRenderer.tint(treeColor, isNight, isSunset)
             canvas.drawCircle(tx + sway, ty - u * 0.22f, u * 0.13f, fillPaint)
         } else if (seed < 7) {
-            fillPaint.color = IsometricRenderer.tint(0xFFFFE57F, isNight, isSunset)
+            fillPaint.color = IsometricRenderer.tint(theme.flowerColors[0], isNight, isSunset)
             canvas.drawCircle(cx - u * 0.18f, cy + u * 0.02f, u * 0.032f, fillPaint)
-            fillPaint.color = IsometricRenderer.tint(0xFFFFB2C1, isNight, isSunset)
+            fillPaint.color = IsometricRenderer.tint(theme.flowerColors[1], isNight, isSunset)
             canvas.drawCircle(cx + u * 0.14f, cy - u * 0.06f, u * 0.028f, fillPaint)
+        }
+    }
+
+    private fun drawWeatherAndFestivalOverlay(canvas: Canvas) {
+        val w = width.toFloat().coerceAtLeast(1f)
+        val h = height.toFloat().coerceAtLeast(1f)
+
+        // 1. Ambient theme particles (Cherry Blossom petals / Winter Snowflakes)
+        val petalColor = cityState.islandTheme.ambientPetalColor
+        if (petalColor != null) {
+            val isSnow = cityState.islandTheme == com.skylinebuilder.game.model.IslandTheme.WINTER
+            val count = if (isSnow) 28 else 20
+            fillPaint.color = Color.argb(if (isSnow) 200 else 195, Color.red(petalColor), Color.green(petalColor), Color.blue(petalColor))
+            for (i in 0 until count) {
+                val speed = if (isSnow) 0.11f + (i % 4) * 0.03f else 0.09f + (i % 3) * 0.025f
+                val py = ((i * 0.17f + animTimeSec * speed) % 1.0f) * h
+                val px = ((i * 0.29f + sin(animTimeSec * 1.1f + i) * 0.04f + (if (isSnow) 0f else animTimeSec * 0.04f)) % 1.0f + 1.0f) % 1.0f * w
+                val r = if (isSnow) 2.5f + (i % 3) * 1.4f else 3.8f + (i % 2) * 1.5f
+                canvas.drawCircle(px, py, r, fillPaint)
+            }
+        }
+
+        // 2. Dynamic weather overlay (Rain or Autumn Breeze leaves)
+        when (cityState.weatherType) {
+            com.skylinebuilder.game.model.WeatherType.RAIN -> {
+                fillPaint.color = Color.argb(24, 30, 52, 82)
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                strokePaint.color = Color.argb(115, 200, 232, 255)
+                strokePaint.strokeWidth = 2.0f
+                for (i in 0 until 42) {
+                    val py = ((i * 0.13f + animTimeSec * (0.95f + (i % 4) * 0.15f)) % 1.0f) * h
+                    val px = ((i * 0.21f - animTimeSec * 0.18f) % 1.0f + 1.0f) % 1.0f * w
+                    canvas.drawLine(px, py, px - 8f, py + 24f, strokePaint)
+                }
+            }
+            com.skylinebuilder.game.model.WeatherType.AUTUMN -> {
+                val leaves = intArrayOf(0xFFE67E22.toInt(), 0xFFD35400.toInt(), 0xFFF1C40F.toInt())
+                for (i in 0 until 18) {
+                    val py = ((i * 0.19f + animTimeSec * 0.10f) % 1.0f) * h
+                    val px = ((i * 0.23f + animTimeSec * 0.09f + sin(animTimeSec * 2f + i) * 0.03f) % 1.0f) * w
+                    fillPaint.color = Color.argb(210, Color.red(leaves[i % 3]), Color.green(leaves[i % 3]), Color.blue(leaves[i % 3]))
+                    canvas.drawOval(px - 5f, py - 2.5f, px + 5f, py + 2.5f, fillPaint)
+                }
+            }
+            com.skylinebuilder.game.model.WeatherType.CLEAR -> Unit
+        }
+
+        // 3. Festival Boom glowing sky lanterns drifting upward!
+        if (activeFestival != null) {
+            for (i in 0 until 14) {
+                val frac = (i * 0.17f + animTimeSec * (0.09f + (i % 3) * 0.025f)) % 1.0f
+                val ly = h * (1.05f - frac * 1.15f)
+                val lx = ((i * 0.19f + sin(animTimeSec * 1.2f + i) * 0.03f) % 1.0f) * w
+                fillPaint.color = Color.argb(85, 255, 195, 70)
+                canvas.drawCircle(lx, ly, 15f, fillPaint)
+                fillPaint.color = Color.argb(235, 255, 165, 50)
+                canvas.drawRoundRect(lx - 6f, ly - 8f, lx + 6f, ly + 8f, 4f, 4f, fillPaint)
+                fillPaint.color = 0xFFFFF3B0.toInt()
+                canvas.drawCircle(lx, ly + 2f, 3.2f, fillPaint)
+            }
         }
     }
 

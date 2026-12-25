@@ -253,4 +253,88 @@ class CityEconomyTest {
         assertNotNull(claimed)
         assertNull(engine.claimGoal("first_cottage"))
     }
+
+    @Test
+    fun `city perks reduce build time, speed rush recharge, and boost synergy`() {
+        val engine = GameEngine(CityState(cash = 50_000.0, lifetimeEarnings = 50_000.0))
+        assertTrue(engine.buyPerk(com.skylinebuilder.game.model.CityPerk.FASTER_BUILDERS))
+        assertTrue(engine.buyPerk(com.skylinebuilder.game.model.CityPerk.FASTER_BUILDERS)) // Lv 2 = -30%
+        val effBuildTime = CityEconomy.getBuildTimeSeconds(BuildingType.BAKERY, engine.state)
+        assertEquals(3.0 * 0.70, effBuildTime, 0.001)
+
+        assertTrue(engine.buyPerk(com.skylinebuilder.game.model.CityPerk.EXPRESS_LANES))
+        assertEquals(53.0, engine.getRushChargeTargetSec(), 0.001)
+
+        assertTrue(engine.buyPerk(com.skylinebuilder.game.model.CityPerk.BIGGER_SYNERGY))
+        assertEquals(0.15, CityEconomy.getAdjacencyStepPerUniqueType(engine.state), 0.001)
+    }
+
+    @Test
+    fun `festival boom multiplies matching building income and expires cleanly`() {
+        val engine = GameEngine(CityState(cash = 500.0), Random(0))
+        engine.build(BuildingType.COTTAGE, 0, 0)
+        assertEquals(1.0, engine.getCurrentIncomePerSec(), 0.001)
+
+        val fest = engine.triggerFestivalNow()
+        assertNotNull(fest)
+        assertEquals(BuildingType.COTTAGE, fest!!.buildingType)
+        assertEquals(3.0, engine.getCurrentIncomePerSec(), 0.001)
+        assertEquals(1, engine.state.totalFestivals)
+
+        // Advance past duration
+        repeat(15) { engine.tick(2.0) }
+        assertNull(engine.activeFestival)
+        assertEquals(1.0, engine.getCurrentIncomePerSec(), 0.001)
+    }
+
+    @Test
+    fun `daily streak progresses on consecutive days and resets after missed day`() {
+        val engine = GameEngine(CityState(cash = 25.0))
+        val day1 = engine.claimDailyReward(100L)
+        assertNotNull(day1)
+        assertEquals(1, day1!!.streakDay)
+        assertNull(engine.claimDailyReward(100L)) // already claimed today
+
+        val day2 = engine.claimDailyReward(101L)
+        assertNotNull(day2)
+        assertEquals(2, day2!!.streakDay)
+        assertTrue(day2.rewardCash > day1.rewardCash)
+
+        // Skip a day -> resets to day 1 while bestDailyStreak stays 2
+        val resetDay = engine.claimDailyReward(105L)
+        assertNotNull(resetDay)
+        assertEquals(1, resetDay!!.streakDay)
+        assertEquals(2, engine.state.bestDailyStreak)
+    }
+
+    @Test
+    fun `biggest rush haul and per-type earnings are recorded`() {
+        val engine = GameEngine(CityState(cash = 100.0))
+        engine.build(BuildingType.COTTAGE, 0, 0)
+        repeat(30) { engine.tick(2.0) }
+        assertTrue(engine.activateRushHour())
+        repeat(8) { engine.tick(2.0) }
+        assertTrue(engine.state.biggestRushHaul >= 70.0)
+        assertTrue((engine.state.earningsByType[BuildingType.COTTAGE.id] ?: 0.0) > 0.0)
+    }
+
+    @Test
+    fun `island themes respect lifetime earnings unlock thresholds`() {
+        val engine = GameEngine(CityState(lifetimeEarnings = 0.0))
+        assertTrue(engine.setIslandTheme(com.skylinebuilder.game.model.IslandTheme.MEADOW))
+        assertFalse(engine.setIslandTheme(com.skylinebuilder.game.model.IslandTheme.CHERRY))
+        engine.state.lifetimeEarnings = 20_000.0
+        assertTrue(engine.setIslandTheme(com.skylinebuilder.game.model.IslandTheme.CHERRY))
+        assertFalse(engine.setIslandTheme(com.skylinebuilder.game.model.IslandTheme.WINTER))
+    }
+
+    @Test
+    fun `prestige preserves city perks and unlocks new landmarks`() {
+        val state = CityState(cash = 50_000.0, runEarnings = 10_000_000.0, lifetimeEarnings = 10_000_000.0)
+        val engine = GameEngine(state)
+        assertTrue(engine.buyPerk(com.skylinebuilder.game.model.CityPerk.TAP_MASTERY))
+        assertTrue(CityEconomy.isUnlocked(BuildingType.FLOATING_OBSERVATORY, engine.state))
+        assertTrue(engine.performPrestige() > 0)
+        assertEquals(1, engine.state.getPerkLevel(com.skylinebuilder.game.model.CityPerk.TAP_MASTERY))
+    }
 }

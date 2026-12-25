@@ -3,7 +3,9 @@ package com.skylinebuilder.game.storage
 import android.content.Context
 import com.skylinebuilder.game.model.BuildingType
 import com.skylinebuilder.game.model.CityState
+import com.skylinebuilder.game.model.IslandTheme
 import com.skylinebuilder.game.model.TimeOfDay
+import com.skylinebuilder.game.model.WeatherType
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,9 +45,17 @@ class CityStorage(context: Context) {
             root.put("totalUpgrades", state.totalUpgrades)
             root.put("totalTaps", state.totalTaps)
             root.put("totalGoldenDeliveries", state.totalGoldenDeliveries)
+            root.put("totalFestivals", state.totalFestivals)
+            root.put("biggestRushHaul", state.biggestRushHaul)
             root.put("rushChargeSeconds", state.rushChargeSeconds)
             root.put("rushActiveRemainingSec", state.rushActiveRemainingSec)
+            root.put("currentRushHaul", state.currentRushHaul)
+            root.put("lastDailyClaimEpochDay", state.lastDailyClaimEpochDay)
+            root.put("dailyStreakDay", state.dailyStreakDay)
+            root.put("bestDailyStreak", state.bestDailyStreak)
             root.put("timeOfDay", state.timeOfDay.name)
+            root.put("islandTheme", state.islandTheme.name)
+            root.put("weatherType", state.weatherType.name)
             root.put("hapticsEnabled", state.hapticsEnabled)
             root.put("lastSavedTimestampMs", state.lastSavedTimestampMs)
 
@@ -54,6 +64,18 @@ class CityStorage(context: Context) {
                 goalsArr.put(id)
             }
             root.put("claimedGoalIds", goalsArr)
+
+            val perksObj = JSONObject()
+            for ((k, v) in state.perkLevels) {
+                perksObj.put(k, v)
+            }
+            root.put("perkLevels", perksObj)
+
+            val earningsObj = JSONObject()
+            for ((k, v) in state.earningsByType) {
+                earningsObj.put(k, v)
+            }
+            root.put("earningsByType", earningsObj)
 
             val plotsArr = JSONArray()
             for (plot in state.plots) {
@@ -87,9 +109,17 @@ class CityStorage(context: Context) {
                 totalUpgrades = root.optInt("totalUpgrades", 0).coerceAtLeast(0),
                 totalTaps = root.optInt("totalTaps", 0).coerceAtLeast(0),
                 totalGoldenDeliveries = root.optInt("totalGoldenDeliveries", 0).coerceAtLeast(0),
+                totalFestivals = root.optInt("totalFestivals", 0).coerceAtLeast(0),
+                biggestRushHaul = root.optDouble("biggestRushHaul", 0.0).coerceAtLeast(0.0),
                 rushChargeSeconds = root.optDouble("rushChargeSeconds", 0.0).coerceAtLeast(0.0),
                 rushActiveRemainingSec = root.optDouble("rushActiveRemainingSec", 0.0).coerceAtLeast(0.0),
+                currentRushHaul = root.optDouble("currentRushHaul", 0.0).coerceAtLeast(0.0),
+                lastDailyClaimEpochDay = root.optLong("lastDailyClaimEpochDay", -1L),
+                dailyStreakDay = root.optInt("dailyStreakDay", 0).coerceAtLeast(0),
+                bestDailyStreak = root.optInt("bestDailyStreak", 0).coerceAtLeast(0),
                 timeOfDay = TimeOfDay.fromName(root.optString("timeOfDay", TimeOfDay.DAY.name)),
+                islandTheme = IslandTheme.fromName(root.optString("islandTheme", IslandTheme.MEADOW.name)),
+                weatherType = WeatherType.fromName(root.optString("weatherType", WeatherType.CLEAR.name)),
                 hapticsEnabled = root.optBoolean("hapticsEnabled", true),
                 lastSavedTimestampMs = root.optLong("lastSavedTimestampMs", 0L),
                 plots = CityState.createEmptyGrid(savedGridSize)
@@ -100,6 +130,25 @@ class CityStorage(context: Context) {
                 for (i in 0 until goalsArr.length()) {
                     val id = goalsArr.optString(i, "")
                     if (id.isNotEmpty()) state.claimedGoalIds.add(id)
+                }
+            }
+
+            val perksObj = root.optJSONObject("perkLevels")
+            if (perksObj != null) {
+                val keys = perksObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    state.perkLevels[k] = perksObj.optInt(k, 0).coerceAtLeast(0)
+                }
+            }
+
+            val earningsObj = root.optJSONObject("earningsByType")
+            if (earningsObj != null) {
+                val keys = earningsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = earningsObj.optDouble(k, 0.0)
+                    if (v > 0.0) state.earningsByType[k] = v
                 }
             }
 

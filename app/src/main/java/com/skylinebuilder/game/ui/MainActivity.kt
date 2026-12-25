@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -20,9 +21,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.skylinebuilder.game.R
 import com.skylinebuilder.game.databinding.ActivityMainBinding
 import com.skylinebuilder.game.databinding.ItemGoalRowBinding
+import com.skylinebuilder.game.databinding.ItemPerkRowBinding
 import com.skylinebuilder.game.databinding.ItemQuickBuildRowBinding
+import com.skylinebuilder.game.databinding.ItemStatBarBinding
 import com.skylinebuilder.game.databinding.SheetBuildingInspectorBinding
 import com.skylinebuilder.game.databinding.SheetGoalsBinding
+import com.skylinebuilder.game.databinding.SheetPerksBinding
 import com.skylinebuilder.game.databinding.SheetQuickBuildBinding
 import com.skylinebuilder.game.game.CityEconomy
 import com.skylinebuilder.game.game.CityGoals
@@ -30,10 +34,14 @@ import com.skylinebuilder.game.game.GameEngine
 import com.skylinebuilder.game.game.NumberFormatter
 import com.skylinebuilder.game.game.TapPlotOutcome
 import com.skylinebuilder.game.model.BuildingType
+import com.skylinebuilder.game.model.CityPerk
 import com.skylinebuilder.game.model.CityTier
+import com.skylinebuilder.game.model.IslandTheme
 import com.skylinebuilder.game.model.PlotState
 import com.skylinebuilder.game.model.TimeOfDay
+import com.skylinebuilder.game.model.WeatherType
 import com.skylinebuilder.game.storage.CityStorage
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
@@ -78,6 +86,28 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 buzz()
             }
             binding.cityCanvas.activeDelivery = engine.activeDelivery
+
+            if (result.startedFestival != null) {
+                val f = result.startedFestival
+                val mid = engine.state.gridSize / 2
+                binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFCA45.toInt(), 20)
+                binding.cityCanvas.spawnFloatingText(mid, mid, "Festival Boom!", 0xFFFFE57F.toInt())
+                Toast.makeText(
+                    this@MainActivity,
+                    "Festival Boom! ${f.buildingType.displayName} ×${String.format(java.util.Locale.US, "%.1f", f.multiplier)}!",
+                    Toast.LENGTH_LONG
+                ).show()
+                buzz()
+            }
+            binding.cityCanvas.activeFestival = engine.activeFestival
+
+            if (result.rushFinishedHaul != null && result.rushFinishedHaul > 0.0) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Rush ×5 earned ${NumberFormatter.formatMoney(result.rushFinishedHaul)}!",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
 
             val newTier = engine.getCityTier()
             if (newTier.level > lastObservedTier.level) {
@@ -135,6 +165,8 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         checkOfflineEarnings()
     }
 
+    private fun todayEpochDay(): Long = TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis())
+
     private fun applyWindowInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -182,9 +214,14 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             }
         }
 
+        binding.btnPerks.setOnClickListener {
+            buzz()
+            showPerksSheet()
+        }
+
         binding.btnGoals.setOnClickListener {
             buzz()
-            showGoalsSheet()
+            showCityHubSheet(startTab = if (engine.canClaimDailyReward(todayEpochDay())) 1 else 0)
         }
 
         binding.goalPill.setOnClickListener {
@@ -201,7 +238,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                     updateHud()
                 }
             } else {
-                showGoalsSheet()
+                showCityHubSheet(startTab = 0)
             }
         }
 
@@ -322,7 +359,6 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
     override fun onPlotTapped(row: Int, col: Int) {
         val plot = engine.state.getPlot(row, col) ?: return
 
-        // Handle Move / Swap mode first
         if (binding.cityCanvas.moveModeActive) {
             val source = binding.cityCanvas.moveSourceCoord
             if (source == null) {
@@ -340,9 +376,10 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                     buzz()
                     binding.cityCanvas.triggerBounce(row, col)
                     if (res.swapped) binding.cityCanvas.triggerBounce(source.first, source.second)
-                    val synergy = CityEconomy.getAdjacencyUniqueTypes(engine.state, plot)
+                    val synergyPct = (CityEconomy.getAdjacencyUniqueTypes(engine.state, plot) *
+                            CityEconomy.getAdjacencyStepPerUniqueType(engine.state) * 100).roundToInt()
                     val msg = when {
-                        synergy > 0 -> "Synergy +${synergy * 10}%!"
+                        synergyPct > 0 -> "Synergy +$synergyPct%!"
                         res.swapped -> "Swapped!"
                         else -> "Moved!"
                     }
@@ -416,14 +453,15 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             if (placed.isBuilt) 0xFFFFD84D.toInt() else 0xFFFFB74D.toInt(),
             12
         )
-        val synergyCount = CityEconomy.getAdjacencyUniqueTypes(engine.state, placed)
+        val synergyPct = (CityEconomy.getAdjacencyUniqueTypes(engine.state, placed) *
+                CityEconomy.getAdjacencyStepPerUniqueType(engine.state) * 100).roundToInt()
         val label = when {
             placed.isUnderConstruction -> "Building..."
-            synergyCount > 0 -> "Synergy +${synergyCount * 10}%!"
+            synergyPct > 0 -> "Synergy +$synergyPct%!"
             else -> "${type.displayName}!"
         }
         binding.cityCanvas.spawnFloatingText(
-            row, col, label, if (synergyCount > 0) 0xFF7CFFB2.toInt() else 0xFFFFFFFF.toInt()
+            row, col, label, if (synergyPct > 0) 0xFF7CFFB2.toInt() else 0xFFFFFFFF.toInt()
         )
         clearActiveModes()
         storage.save(engine.state)
@@ -443,7 +481,8 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             rowBinding.ivQuickIcon.buildingType = type
             rowBinding.ivQuickIcon.isLocked = false
             rowBinding.tvQuickName.text = type.displayName
-            val timeLabel = if (type.buildTimeSeconds <= 0.0) "Instant" else "${type.buildTimeSeconds.roundToInt()}s"
+            val effTime = CityEconomy.getBuildTimeSeconds(type, engine.state)
+            val timeLabel = if (effTime <= 0.0) "Instant" else "${effTime.roundToInt()}s"
             rowBinding.tvQuickDetails.text = "+${NumberFormatter.formatRate(type.baseIncomePerSec)} • $timeLabel"
             rowBinding.tvQuickCost.text = NumberFormatter.formatMoney(cost)
             rowBinding.tvQuickCost.setTextColor(
@@ -460,6 +499,53 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             }
             sheet.quickBuildList.addView(rowBinding.root)
         }
+        dialog.show()
+    }
+
+    private fun showPerksSheet() {
+        val dialog = BottomSheetDialog(this, R.style.ThemeOverlay_SkylineBuilder_BottomSheet)
+        val sheet = SheetPerksBinding.inflate(layoutInflater)
+        dialog.setContentView(sheet.root)
+
+        fun populate() {
+            sheet.perksContainer.removeAllViews()
+            for (perk in CityPerk.entries) {
+                val row = ItemPerkRowBinding.inflate(layoutInflater, sheet.perksContainer, false)
+                val lvl = engine.state.getPerkLevel(perk)
+                val maxed = lvl >= perk.maxLevel
+                row.tvPerkName.text = perk.displayName
+                row.tvPerkLevel.text = "$lvl / ${perk.maxLevel}"
+                row.tvPerkDesc.text = perk.description
+                row.tvPerkEffect.text = "Now: ${CityEconomy.getPerkEffectSummary(perk, lvl)}"
+
+                if (maxed) {
+                    row.btnBuyPerk.isEnabled = false
+                    row.btnBuyPerk.text = "MAX"
+                    row.btnBuyPerk.backgroundTintList = ColorStateList.valueOf(
+                        ContextCompat.getColor(this, R.color.brand_amber)
+                    )
+                } else {
+                    val cost = perk.costForNextLevel(lvl)
+                    val affordable = engine.state.cash >= cost
+                    row.btnBuyPerk.isEnabled = affordable
+                    row.btnBuyPerk.alpha = if (affordable) 1f else 0.55f
+                    row.btnBuyPerk.text = NumberFormatter.formatMoney(cost)
+                    row.btnBuyPerk.setOnClickListener {
+                        if (engine.buyPerk(perk)) {
+                            buzz()
+                            val mid = engine.state.gridSize / 2
+                            binding.cityCanvas.spawnSparkles(mid, mid, 0xFF7CFFB2.toInt(), 14)
+                            storage.save(engine.state)
+                            updateHud()
+                            populate()
+                        }
+                    }
+                }
+                sheet.perksContainer.addView(row.root)
+            }
+        }
+
+        populate()
         dialog.show()
     }
 
@@ -573,16 +659,18 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         val type = plot.buildingType ?: return
 
         sheet.tvInspectorLevel.text = "Level ${plot.level}"
-        val plotRate = CityEconomy.getPlotIncomePerSec(engine.state, plot, engine.comboMultiplier)
+        val plotRate = CityEconomy.getPlotIncomePerSec(
+            engine.state, plot, engine.comboMultiplier, activeFestival = engine.activeFestival
+        )
         sheet.tvInspectorIncome.text = NumberFormatter.formatRate(plotRate)
 
         val uniqueNeighbors = CityEconomy.getAdjacencyUniqueTypes(engine.state, plot)
-        sheet.tvInspectorSynergy.text = "+${uniqueNeighbors * 10}%"
+        val perNeighborPct = (CityEconomy.getAdjacencyStepPerUniqueType(engine.state) * 100).roundToInt()
+        sheet.tvInspectorSynergy.text = "+${uniqueNeighbors * perNeighborPct}%"
 
         val nextMilestone = CityEconomy.getNextMilestoneLevel(plot.level)
         sheet.tvInspectorMilestone.text = if (nextMilestone != null) "Lv $nextMilestone" else "MAX"
 
-        // Highlight active x1 / x5 / Max chip
         val selectedTint = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.brand_amber))
         val idleTint = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.card_bg_locked))
         sheet.btnBuyX1.backgroundTintList = if (upgradeMode == UpgradeMode.X1) selectedTint else idleTint
@@ -607,27 +695,39 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         sheet.btnDemolish.text = "Sell ${NumberFormatter.formatMoney(refund)}"
     }
 
-    private fun showGoalsSheet() {
+    private fun showCityHubSheet(startTab: Int = 0) {
         val dialog = BottomSheetDialog(this, R.style.ThemeOverlay_SkylineBuilder_BottomSheet)
         val sheet = SheetGoalsBinding.inflate(layoutInflater)
         dialog.setContentView(sheet.root)
 
-        fun populate() {
+        val selectedTint = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.brand_amber))
+        val idleTint = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.card_bg_locked))
+
+        fun selectTab(index: Int) {
+            sheet.panelGoals.visibility = if (index == 0) View.VISIBLE else View.GONE
+            sheet.panelDaily.visibility = if (index == 1) View.VISIBLE else View.GONE
+            sheet.panelStats.visibility = if (index == 2) View.VISIBLE else View.GONE
+            sheet.tabGoals.backgroundTintList = if (index == 0) selectedTint else idleTint
+            sheet.tabDaily.backgroundTintList = if (index == 1) selectedTint else idleTint
+            sheet.tabStats.backgroundTintList = if (index == 2) selectedTint else idleTint
+        }
+
+        fun populateGoals() {
             val s = engine.state
             val tier = engine.getCityTier()
             sheet.tvStatsLine.text =
-                "${tier.displayName} (${s.gridSize}×${s.gridSize}) • Lifetime: ${NumberFormatter.formatMoney(s.lifetimeEarnings)} • Deliveries: ${s.totalGoldenDeliveries}"
+                "${tier.displayName} (${s.gridSize}×${s.gridSize}) • Lifetime: ${NumberFormatter.formatMoney(s.lifetimeEarnings)}"
 
             val pendingPermits = CityEconomy.getPendingGoldenPermits(s.runEarnings)
             if (pendingPermits > 0) {
                 sheet.tvPrestigeInfo.text =
-                    "Ready! Expand now for +$pendingPermits Golden Permit(s) (+${pendingPermits * 25}% permanent income). Resets cash, grid & buildings."
+                    "Ready! Expand now for +$pendingPermits Golden Permit(s) (+${pendingPermits * 25}% permanent income). Perks & themes stay!"
                 sheet.btnPrestige.isEnabled = true
                 sheet.btnPrestige.text = "Claim +$pendingPermits Permit(s) & Expand"
             } else {
                 val needed = CityEconomy.PRESTIGE_UNLOCK_RUN_EARNINGS
                 sheet.tvPrestigeInfo.text =
-                    "Run earnings: ${NumberFormatter.formatMoney(s.runEarnings)} / ${NumberFormatter.formatMoney(needed)}. Each Golden Permit grants +25% income forever (Owned: ${s.goldenPermits})."
+                    "Run: ${NumberFormatter.formatMoney(s.runEarnings)} / ${NumberFormatter.formatMoney(needed)} (Owned: ${s.goldenPermits} Permits)"
                 sheet.btnPrestige.isEnabled = false
                 sheet.btnPrestige.text = "Reach ${NumberFormatter.formatMoney(needed)} to Expand"
             }
@@ -658,7 +758,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                                 binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFD84D.toInt(), 16)
                                 storage.save(engine.state)
                                 updateHud()
-                                populate()
+                                populateGoals()
                             }
                         }
                     }
@@ -671,17 +771,115 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             }
         }
 
+        fun populateDaily() {
+            val today = todayEpochDay()
+            val canClaim = engine.canClaimDailyReward(today)
+            val nextDay = engine.getNextDailyStreakDay(today)
+            sheet.tvDailyStatus.text = "Streak Day $nextDay of 7 (Best: ${engine.state.bestDailyStreak})"
+
+            sheet.dailyCalendarContainer.removeAllViews()
+            for (day in 1..7) {
+                val reward = CityEconomy.getDailyReward(engine.state, day)
+                val tv = TextView(this).apply {
+                    val status = when {
+                        canClaim && day < nextDay -> "✓ Claimed"
+                        !canClaim && day <= nextDay -> "✓ Claimed"
+                        canClaim && day == nextDay -> "★ TODAY"
+                        else -> "Upcoming"
+                    }
+                    text = "Day $day  •  +${NumberFormatter.formatMoney(reward)}   ($status)"
+                    textSize = 13f
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    setBackgroundResource(
+                        if (canClaim && day == nextDay) R.drawable.bg_shop_card_selected else R.drawable.bg_shop_card
+                    )
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                }
+                val lp = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.bottomMargin = dp(6)
+                sheet.dailyCalendarContainer.addView(tv, lp)
+            }
+
+            if (canClaim) {
+                val reward = CityEconomy.getDailyReward(engine.state, nextDay)
+                sheet.btnClaimDaily.isEnabled = true
+                sheet.btnClaimDaily.text = "Claim Day $nextDay • +${NumberFormatter.formatMoney(reward)}"
+                sheet.btnClaimDaily.setOnClickListener {
+                    val claim = engine.claimDailyReward(today)
+                    if (claim != null) {
+                        buzz()
+                        val mid = engine.state.gridSize / 2
+                        binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFD84D.toInt(), 20)
+                        binding.cityCanvas.spawnFloatingText(mid, mid, "Day ${claim.streakDay} +${NumberFormatter.formatMoney(claim.rewardCash)}!", 0xFFFFE57F.toInt())
+                        storage.save(engine.state)
+                        updateHud()
+                        populateDaily()
+                    }
+                }
+            } else {
+                sheet.btnClaimDaily.isEnabled = false
+                sheet.btnClaimDaily.text = "Come back tomorrow!"
+            }
+        }
+
+        fun populateStats() {
+            val s = engine.state
+            val totalPerks = s.perkLevels.values.sum()
+            sheet.tvDetailedStats.text = buildString {
+                appendLine("City Tier: ${engine.getCityTier().displayName} (${s.gridSize}×${s.gridSize})")
+                appendLine("Lifetime Earnings: ${NumberFormatter.formatMoney(s.lifetimeEarnings)}")
+                appendLine("Biggest Rush ×5 Haul: ${NumberFormatter.formatMoney(s.biggestRushHaul)}")
+                appendLine("Buildings Built: ${s.totalBuildingsBuilt}  •  Upgrades: ${s.totalUpgrades}")
+                appendLine("Golden Deliveries: ${s.totalGoldenDeliveries}  •  Festivals: ${s.totalFestivals}")
+                appendLine("Research Perk Levels: $totalPerks  •  Best Streak: ${s.bestDailyStreak}d")
+                append("Golden Permits: ${s.goldenPermits} (+${s.goldenPermits * 25}% permanent)")
+            }
+
+            sheet.statsBarsContainer.removeAllViews()
+            val sorted = s.earningsByType.entries
+                .mapNotNull { (id, amount) -> BuildingType.fromId(id)?.let { it to amount } }
+                .sortedByDescending { it.second }
+                .take(8)
+            val maxAmount = sorted.maxOfOrNull { it.second } ?: 1.0
+
+            if (sorted.isEmpty()) {
+                val emptyTv = TextView(this).apply {
+                    text = "Build and earn cash to see your top-performing buildings here!"
+                    textSize = 13f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                }
+                sheet.statsBarsContainer.addView(emptyTv)
+            } else {
+                for ((type, amt) in sorted) {
+                    val row = ItemStatBarBinding.inflate(layoutInflater, sheet.statsBarsContainer, false)
+                    row.tvStatLabel.text = type.displayName
+                    row.tvStatValue.text = NumberFormatter.formatMoney(amt)
+                    row.progressStat.max = 100
+                    row.progressStat.progress = ((amt / maxAmount) * 100).roundToInt().coerceIn(2, 100)
+                    sheet.statsBarsContainer.addView(row.root)
+                }
+            }
+        }
+
+        sheet.tabGoals.setOnClickListener { populateGoals(); selectTab(0) }
+        sheet.tabDaily.setOnClickListener { populateDaily(); selectTab(1) }
+        sheet.tabStats.setOnClickListener { populateStats(); selectTab(2) }
+
         sheet.btnPrestige.setOnClickListener {
             val pending = CityEconomy.getPendingGoldenPermits(engine.state.runEarnings)
             if (pending <= 0) return@setOnClickListener
             MaterialAlertDialogBuilder(this)
                 .setTitle("Expand City?")
-                .setMessage("Reset your current island to earn +$pending Golden Permit(s) (+${pending * 25}% permanent income bonus)?")
+                .setMessage("Reset your current island to earn +$pending Golden Permit(s) (+${pending * 25}% permanent income)? Perks & themes stay!")
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton("Expand!") { _, _ ->
                     engine.performPrestige()
                     lastObservedTier = engine.getCityTier()
                     binding.cityCanvas.activeDelivery = null
+                    binding.cityCanvas.activeFestival = null
                     binding.cityCanvas.resetCamera()
                     buzz()
                     binding.cityCanvas.spawnSparkles(2, 2, 0xFFFFE57F.toInt(), 24)
@@ -694,34 +892,78 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 .show()
         }
 
-        populate()
+        populateGoals()
+        populateDaily()
+        populateStats()
+        selectTab(startTab)
         dialog.show()
+    }
+
+    private fun showThemePickerDialog() {
+        val themes = IslandTheme.entries
+        val labels = themes.map { t ->
+            val currentTag = if (t == engine.state.islandTheme) " ✓" else ""
+            if (t.isUnlocked(engine.state.lifetimeEarnings)) {
+                "${t.displayName}$currentTag"
+            } else {
+                "🔒 ${t.displayName} (${NumberFormatter.formatMoney(t.unlockLifetimeEarnings)})"
+            }
+        }.toTypedArray()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Island Theme")
+            .setItems(labels) { _, idx ->
+                val chosen = themes[idx]
+                if (engine.setIslandTheme(chosen)) {
+                    buzz()
+                    binding.cityCanvas.invalidate()
+                    storage.save(engine.state)
+                    Toast.makeText(this, "Switched to ${chosen.displayName}!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Earn ${NumberFormatter.formatMoney(chosen.unlockLifetimeEarnings)} lifetime to unlock ${chosen.displayName}.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .setNegativeButton(R.string.close, null)
+            .show()
     }
 
     private fun showSettingsDialog() {
         val hapticsLabel = if (engine.state.hapticsEnabled) "Haptics: ON" else "Haptics: OFF"
         val items = arrayOf(
+            "Island Theme: ${engine.state.islandTheme.displayName}",
+            "Weather: ${engine.state.weatherType.label}",
+            "Lighting: ${engine.state.timeOfDay.label}",
             hapticsLabel,
             "Reset Camera",
-            "Lighting: ${engine.state.timeOfDay.label}",
             "Reset City Save"
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle("Skyline Builder")
+            .setTitle("Skyline Builder v1.2.0")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
-                        engine.state.hapticsEnabled = !engine.state.hapticsEnabled
+                    0 -> showThemePickerDialog()
+                    1 -> {
+                        engine.state.weatherType = engine.state.weatherType.next()
+                        binding.cityCanvas.invalidate()
                         storage.save(engine.state)
+                        Toast.makeText(this, "Weather: ${engine.state.weatherType.label}", Toast.LENGTH_SHORT).show()
                     }
-                    1 -> binding.cityCanvas.resetCamera()
                     2 -> {
                         engine.state.timeOfDay = engine.state.timeOfDay.next()
                         updateTimeOfDayIcon()
                         binding.cityCanvas.invalidate()
                         storage.save(engine.state)
                     }
-                    3 -> confirmResetSave()
+                    3 -> {
+                        engine.state.hapticsEnabled = !engine.state.hapticsEnabled
+                        storage.save(engine.state)
+                    }
+                    4 -> binding.cityCanvas.resetCamera()
+                    5 -> confirmResetSave()
                 }
             }
             .setNegativeButton(R.string.close, null)
@@ -731,7 +973,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
     private fun confirmResetSave() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Reset City Save?")
-            .setMessage("This will erase your island, cash, and Golden Permits and start fresh.")
+            .setMessage("This will erase your island, cash, perks, and Golden Permits and start fresh.")
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton("Reset") { _, _ ->
                 storage.clear()
@@ -739,6 +981,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 lastObservedTier = engine.getCityTier()
                 binding.cityCanvas.cityState = engine.state
                 binding.cityCanvas.activeDelivery = null
+                binding.cityCanvas.activeFestival = null
                 binding.cityCanvas.resetCamera()
                 clearActiveModes()
                 updateTimeOfDayIcon()
@@ -792,6 +1035,16 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             binding.tvPermitsPill.visibility = View.GONE
         }
 
+        // Festival Boom floating pill
+        val fest = engine.activeFestival
+        if (fest != null) {
+            binding.tvFestivalPill.visibility = View.VISIBLE
+            binding.tvFestivalPill.text =
+                "Festival: ${fest.buildingType.displayName} ×${String.format(java.util.Locale.US, "%.1f", fest.multiplier)} • ${fest.remainingSec.roundToInt()}s"
+        } else {
+            binding.tvFestivalPill.visibility = View.GONE
+        }
+
         val builtCount = s.plots.count { it.buildingType != null }
         binding.tvPlotCount.text = "$builtCount / ${s.plots.size} (${s.gridSize}×${s.gridSize})"
 
@@ -810,9 +1063,10 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             binding.btnExpandLand.alpha = if (canExpand) 1f else 0.72f
         }
 
-        // Goal pill & trophy badge
+        // Goal pill & trophy badge (lights up for claimable goals OR unclaimed daily reward!)
         val claimable = CityGoals.getClaimableGoals(s)
-        binding.goalBadgeDot.visibility = if (claimable.isNotEmpty()) View.VISIBLE else View.GONE
+        val dailyReady = engine.canClaimDailyReward(todayEpochDay())
+        binding.goalBadgeDot.visibility = if (claimable.isNotEmpty() || dailyReady) View.VISIBLE else View.GONE
         val activeGoal = claimable.firstOrNull() ?: CityGoals.getActiveGoal(s)
         if (activeGoal == null) {
             binding.goalPill.visibility = View.GONE
@@ -845,7 +1099,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 )
             }
             else -> {
-                val left = (CityEconomy.RUSH_CHARGE_DURATION_SEC - s.rushChargeSeconds).roundToInt().coerceAtLeast(1)
+                val left = (engine.getRushChargeTargetSec() - s.rushChargeSeconds).roundToInt().coerceAtLeast(1)
                 binding.btnRushHour.text = "Rush ${left}s"
                 binding.btnRushHour.backgroundTintList = ColorStateList.valueOf(
                     Color.parseColor("#CC1B2A3D")

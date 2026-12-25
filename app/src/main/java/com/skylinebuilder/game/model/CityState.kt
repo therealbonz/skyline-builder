@@ -10,14 +10,31 @@ data class CityState(
     var totalUpgrades: Int = 0,
     var totalTaps: Int = 0,
     var totalGoldenDeliveries: Int = 0,
+    var totalFestivals: Int = 0,
+    var biggestRushHaul: Double = 0.0,
     var rushChargeSeconds: Double = 0.0,
     var rushActiveRemainingSec: Double = 0.0,
+    var currentRushHaul: Double = 0.0,
+    var lastDailyClaimEpochDay: Long = -1L,
+    var dailyStreakDay: Int = 0,
+    var bestDailyStreak: Int = 0,
     var timeOfDay: TimeOfDay = TimeOfDay.DAY,
+    var islandTheme: IslandTheme = IslandTheme.MEADOW,
+    var weatherType: WeatherType = WeatherType.CLEAR,
     var hapticsEnabled: Boolean = true,
     var lastSavedTimestampMs: Long = 0L,
     val claimedGoalIds: MutableSet<String> = mutableSetOf(),
+    val perkLevels: MutableMap<String, Int> = mutableMapOf(),
+    val earningsByType: MutableMap<String, Double> = mutableMapOf(),
     val plots: MutableList<PlotState> = createEmptyGrid(DEFAULT_GRID_SIZE)
 ) {
+    fun getPerkLevel(perk: CityPerk): Int = (perkLevels[perk.id] ?: 0).coerceIn(0, perk.maxLevel)
+
+    fun addEarningsForType(type: BuildingType, amount: Double) {
+        if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) return
+        earningsByType[type.id] = (earningsByType[type.id] ?: 0.0) + amount
+    }
+
     fun getPlot(row: Int, col: Int): PlotState? {
         if (row !in 0 until gridSize || col !in 0 until gridSize) return null
         val index = row * gridSize + col

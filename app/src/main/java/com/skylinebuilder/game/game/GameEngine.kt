@@ -1,11 +1,15 @@
 package com.skylinebuilder.game.game
 
 import com.skylinebuilder.game.model.BuildingType
+import com.skylinebuilder.game.model.CityPerk
 import com.skylinebuilder.game.model.CityState
 import com.skylinebuilder.game.model.CityTier
+import com.skylinebuilder.game.model.FestivalEvent
 import com.skylinebuilder.game.model.GoalDefinition
 import com.skylinebuilder.game.model.GoldenDelivery
+import com.skylinebuilder.game.model.IslandTheme
 import com.skylinebuilder.game.model.PlotState
+import com.skylinebuilder.game.model.WeatherType
 import kotlin.math.min
 import kotlin.random.Random
 
@@ -13,7 +17,10 @@ data class TickResult(
     val earnedCash: Double,
     val completedPlots: List<PlotState>,
     val spawnedDelivery: GoldenDelivery? = null,
-    val expiredDelivery: Boolean = false
+    val expiredDelivery: Boolean = false,
+    val startedFestival: FestivalEvent? = null,
+    val endedFestival: Boolean = false,
+    val rushFinishedHaul: Double? = null
 )
 
 data class BulkUpgradeResult(
@@ -34,6 +41,11 @@ sealed class TapPlotOutcome {
     data object EmptyPlot : TapPlotOutcome()
 }
 
+data class DailyRewardClaim(
+    val streakDay: Int,
+    val rewardCash: Double
+)
+
 class GameEngine(
     val state: CityState = CityState(),
     private val random: Random = Random.Default
@@ -47,16 +59,23 @@ class GameEngine(
     private var nextDeliveryCooldownSec: Double = INITIAL_DELIVERY_DELAY_SEC
     private var nextDeliveryId: Long = 1L
 
+    var activeFestival: FestivalEvent? = null
+        private set
+    private var nextFestivalCooldownSec: Double = INITIAL_FESTIVAL_DELAY_SEC
+    private var weatherCycleTimerSec: Double = WEATHER_CYCLE_DURATION_SEC
+
     fun getCurrentIncomePerSec(): Double =
-        CityEconomy.getTotalIncomePerSec(state, comboMultiplier)
+        CityEconomy.getTotalIncomePerSec(state, comboMultiplier, activeFestival = activeFestival)
 
     fun getCityTier(): CityTier = CityEconomy.getCityTier(state)
 
+    fun getRushChargeTargetSec(): Double = CityEconomy.getRushChargeDurationSeconds(state)
+
     fun isRushReady(): Boolean =
-        state.rushActiveRemainingSec <= 0.0 && state.rushChargeSeconds >= CityEconomy.RUSH_CHARGE_DURATION_SEC
+        state.rushActiveRemainingSec <= 0.0 && state.rushChargeSeconds >= getRushChargeTargetSec()
 
     fun getRushChargeProgress(): Float =
-        (state.rushChargeSeconds / CityEconomy.RUSH_CHARGE_DURATION_SEC).toFloat().coerceIn(0f, 1f)
+        (state.rushChargeSeconds / getRushChargeTargetSec()).toFloat().coerceIn(0f, 1f)
 
     fun tick(deltaSec: Double): TickResult {
         val dt = deltaSec.coerceIn(0.0, 2.0)
@@ -71,13 +90,13 @@ class GameEngine(
             }
         }
 
-        if (state.rushActiveRemainingSec > 0.0) {
+        var rushFinishedHaul: Double? = null
+        val wasRushActive = state.rushActiveRemainingSec > 0.0
+        if (wasRushActive) {
             state.rushActiveRemainingSec = (state.rushActiveRemainingSec - dt).coerceAtLeast(0.0)
         } else {
-            state.rushChargeSeconds = min(
-                CityEconomy.RUSH_CHARGE_DURATION_SEC,
-                state.rushChargeSeconds + dt
-            )
+            val targetCharge = getRushChargeTargetSec()
+            state.rushChargeSeconds = min(targetCharge, state.rushChargeSeconds + dt)
         }
 
         if (comboDecayTimerSec > 0.0) {
@@ -86,6 +105,7 @@ class GameEngine(
             comboMultiplier = (comboMultiplier - dt * 0.35).coerceAtLeast(1.0)
         }
 
+        // Golden Delivery lifecycle
         var spawnedDelivery: GoldenDelivery? = null
         var expiredDelivery = false
         val currentDelivery = activeDelivery
@@ -97,31 +117,144 @@ class GameEngine(
                 expiredDelivery = true
                 nextDeliveryCooldownSec = randomDeliveryCooldown()
             }
-        } else {
-            val builtPlots = state.plots.filter { it.isBuilt }
-            if (builtPlots.isNotEmpty()) {
-                nextDeliveryCooldownSec -= dt
-                if (nextDeliveryCooldownSec <= 0.0) {
-                    spawnedDelivery = spawnGoldenDeliveryNow()
+        } else if (state.plots.any { it.isBuilt }) {
+            nextDeliveryCooldownSec -= dt
+            if (nextDeliveryCooldownSec <= 0.0) {
+                spawnedDelivery = spawnGoldenDeliveryNow()
+            }
+        }
+
+        // Festival Boom random event lifecycle
+        var startedFestival: FestivalEvent? = null
+        var endedFestival = false
+        val currentFestival = activeFestival
+        if (currentFestival != null) {
+            currentFestival.remainingSec -= dt
+            if (currentFestival.remainingSec <= 0.0) {
+                activeFestival = null
+                endedFestival = true
+                nextFestivalCooldownSec = randomFestivalCooldown()
+            }
+        } else if (state.plots.any { it.isBuilt }) {
+            nextFestivalCooldownSec -= dt
+            if (nextFestivalCooldownSec <= 0.0) {
+                startedFestival = triggerFestivalNow()
+            }
+        }
+
+        // Gentle ambient weather cycle
+        weatherCycleTimerSec -= dt
+        if (weatherCycleTimerSec <= 0.0) {
+            weatherCycleTimerSec = WEATHER_CYCLE_DURATION_SEC
+            state.weatherType = state.weatherType.next()
+        }
+
+        // Per-plot income accumulation so Stats breakdown is exact
+        var earnedTotal = 0.0
+        val permitMult = CityEconomy.getPermitMultiplier(state.goldenPermits)
+        val rushMult = if (wasRushActive) CityEconomy.RUSH_MULTIPLIER else 1.0
+        val globalMult = permitMult * rushMult * comboMultiplier.coerceAtLeast(1.0)
+
+        for (plot in state.plots) {
+            val type = plot.buildingType ?: continue
+            if (!plot.isBuilt) continue
+            val plotIncome = CityEconomy.getPlotIncomePerSec(
+                state, plot, comboMultiplier = 1.0, includeGlobal = false, activeFestival = activeFestival
+            ) * globalMult * dt
+            if (plotIncome > 0.0) {
+                earnedTotal += plotIncome
+                state.addEarningsForType(type, plotIncome)
+            }
+        }
+
+        if (earnedTotal > 0.0) {
+            addEarnings(earnedTotal)
+            if (wasRushActive) {
+                state.currentRushHaul += earnedTotal
+                if (state.currentRushHaul > state.biggestRushHaul) {
+                    state.biggestRushHaul = state.currentRushHaul
                 }
             }
         }
 
-        val incomePerSec = getCurrentIncomePerSec()
-        val earned = incomePerSec * dt
-        if (earned > 0.0) {
-            addEarnings(earned)
+        if (wasRushActive && state.rushActiveRemainingSec <= 0.0) {
+            rushFinishedHaul = state.currentRushHaul
+            state.currentRushHaul = 0.0
         }
 
         return TickResult(
-            earnedCash = earned,
+            earnedCash = earnedTotal,
             completedPlots = completed,
             spawnedDelivery = spawnedDelivery,
-            expiredDelivery = expiredDelivery
+            expiredDelivery = expiredDelivery,
+            startedFestival = startedFestival,
+            endedFestival = endedFestival,
+            rushFinishedHaul = rushFinishedHaul
         )
     }
 
-    /** Spawns a Golden Delivery on a random built plot (also callable by tests). */
+    fun triggerFestivalNow(): FestivalEvent? {
+        val builtTypes = state.plots.filter { it.isBuilt }.mapNotNull { it.buildingType }.distinct()
+        if (builtTypes.isEmpty()) return null
+        val chosen = builtTypes[random.nextInt(builtTypes.size)]
+        val duration = CityEconomy.getFestivalDurationSeconds(state)
+        val event = FestivalEvent(
+            buildingType = chosen,
+            multiplier = CityEconomy.getFestivalMultiplier(state),
+            remainingSec = duration,
+            totalSec = duration
+        )
+        activeFestival = event
+        state.totalFestivals++
+        nextFestivalCooldownSec = randomFestivalCooldown()
+        return event
+    }
+
+    fun buyPerk(perk: CityPerk): Boolean {
+        val lvl = state.getPerkLevel(perk)
+        if (lvl >= perk.maxLevel) return false
+        val cost = perk.costForNextLevel(lvl)
+        if (state.cash < cost) return false
+        state.cash -= cost
+        state.perkLevels[perk.id] = lvl + 1
+        return true
+    }
+
+    fun setIslandTheme(theme: IslandTheme): Boolean {
+        if (!theme.isUnlocked(state.lifetimeEarnings)) return false
+        state.islandTheme = theme
+        return true
+    }
+
+    fun canClaimDailyReward(todayEpochDay: Long): Boolean {
+        return todayEpochDay > state.lastDailyClaimEpochDay
+    }
+
+    fun getNextDailyStreakDay(todayEpochDay: Long): Int {
+        if (state.lastDailyClaimEpochDay < 0L) return 1
+        return if (todayEpochDay == state.lastDailyClaimEpochDay + 1L) {
+            (state.dailyStreakDay % 7) + 1
+        } else if (todayEpochDay == state.lastDailyClaimEpochDay) {
+            state.dailyStreakDay.coerceIn(1, 7)
+        } else {
+            1
+        }
+    }
+
+    fun claimDailyReward(todayEpochDay: Long): DailyRewardClaim? {
+        if (!canClaimDailyReward(todayEpochDay)) return null
+        val nextDay = getNextDailyStreakDay(todayEpochDay)
+        val reward = CityEconomy.getDailyReward(state, nextDay)
+        state.lastDailyClaimEpochDay = todayEpochDay
+        state.dailyStreakDay = nextDay
+        if (nextDay > state.bestDailyStreak) {
+            state.bestDailyStreak = nextDay
+        }
+        addEarnings(reward)
+        return DailyRewardClaim(streakDay = nextDay, rewardCash = reward)
+    }
+
+    /** Spawns a Golden Delivery on a random built plot. */
     fun spawnGoldenDeliveryNow(): GoldenDelivery? {
         val builtPlots = state.plots.filter { it.isBuilt }
         if (builtPlots.isEmpty()) return null
@@ -143,6 +276,12 @@ class GameEngine(
         val delivery = activeDelivery ?: return null
         activeDelivery = null
         addEarnings(delivery.rewardCash)
+        if (state.rushActiveRemainingSec > 0.0) {
+            state.currentRushHaul += delivery.rewardCash
+            if (state.currentRushHaul > state.biggestRushHaul) {
+                state.biggestRushHaul = state.currentRushHaul
+            }
+        }
         state.totalGoldenDeliveries++
         nextDeliveryCooldownSec = randomDeliveryCooldown()
         return delivery
@@ -159,12 +298,13 @@ class GameEngine(
         if (!canBuild(type, row, col)) return null
         val plot = state.getPlot(row, col) ?: return null
         val cost = CityEconomy.getBuildCost(type, state)
+        val buildTime = CityEconomy.getBuildTimeSeconds(type, state)
         state.cash -= cost
         plot.buildingType = type
         plot.level = 1
         plot.investedCost = cost
-        plot.constructionTotalSec = type.buildTimeSeconds
-        plot.constructionRemainingSec = type.buildTimeSeconds
+        plot.constructionTotalSec = buildTime
+        plot.constructionRemainingSec = buildTime
         state.totalBuildingsBuilt++
         return plot
     }
@@ -196,7 +336,6 @@ class GameEngine(
         from.constructionRemainingSec = tmpRem
         from.constructionTotalSec = tmpTotal
 
-        // Keep any active Golden Delivery attached to its building
         val d = activeDelivery
         if (d != null) {
             if (d.row == fromRow && d.col == fromCol) {
@@ -229,8 +368,15 @@ class GameEngine(
 
         comboMultiplier = (comboMultiplier + 0.08).coerceAtMost(2.0)
         comboDecayTimerSec = 2.6
-        val bonus = CityEconomy.getTapBonus(state, plot, comboMultiplier)
+        val bonus = CityEconomy.getTapBonus(state, plot, comboMultiplier, activeFestival)
         addEarnings(bonus)
+        plot.buildingType?.let { state.addEarningsForType(it, bonus) }
+        if (state.rushActiveRemainingSec > 0.0) {
+            state.currentRushHaul += bonus
+            if (state.currentRushHaul > state.biggestRushHaul) {
+                state.biggestRushHaul = state.currentRushHaul
+            }
+        }
         state.totalTaps++
         return TapPlotOutcome.BonusCollected(plot, bonus, comboMultiplier)
     }
@@ -246,7 +392,7 @@ class GameEngine(
 
     fun upgradeLevels(row: Int, col: Int, requestedLevels: Int): BulkUpgradeResult {
         val plot = state.getPlot(row, col) ?: return BulkUpgradeResult(0, 0.0, 0, false)
-        val type = plot.buildingType ?: return BulkUpgradeResult(0, 0.0, 0, false)
+        val type = plot.buildingType ?: return BulkUpgradeResult(0, 0.0, plot.level, false)
         if (!plot.isBuilt) return BulkUpgradeResult(0, 0.0, plot.level, false)
 
         val quote = CityEconomy.quoteFixedUpgrade(type, plot.level, requestedLevels)
@@ -271,7 +417,7 @@ class GameEngine(
 
     fun upgradeMax(row: Int, col: Int): BulkUpgradeResult {
         val plot = state.getPlot(row, col) ?: return BulkUpgradeResult(0, 0.0, 0, false)
-        val type = plot.buildingType ?: return BulkUpgradeResult(0, 0.0, 0, false)
+        val type = plot.buildingType ?: return BulkUpgradeResult(0, 0.0, plot.level, false)
         if (!plot.isBuilt) return BulkUpgradeResult(0, 0.0, plot.level, false)
 
         val quote = CityEconomy.quoteMaxUpgrade(type, plot.level, state.cash)
@@ -302,6 +448,7 @@ class GameEngine(
         if (!isRushReady()) return false
         state.rushChargeSeconds = 0.0
         state.rushActiveRemainingSec = CityEconomy.RUSH_ACTIVE_DURATION_SEC
+        state.currentRushHaul = 0.0
         return true
     }
 
@@ -332,16 +479,26 @@ class GameEngine(
         state.runEarnings = 0.0
         state.rushChargeSeconds = 0.0
         state.rushActiveRemainingSec = 0.0
+        state.currentRushHaul = 0.0
         comboMultiplier = 1.0
         comboDecayTimerSec = 0.0
         activeDelivery = null
+        activeFestival = null
         nextDeliveryCooldownSec = INITIAL_DELIVERY_DELAY_SEC
+        nextFestivalCooldownSec = INITIAL_FESTIVAL_DELAY_SEC
         state.resetPlotsToDefaultSize()
         return earnedPermits
     }
 
-    private fun randomDeliveryCooldown(): Double =
-        MIN_DELIVERY_COOLDOWN_SEC + random.nextDouble() * (MAX_DELIVERY_COOLDOWN_SEC - MIN_DELIVERY_COOLDOWN_SEC)
+    private fun randomDeliveryCooldown(): Double {
+        val perkReduction = state.getPerkLevel(CityPerk.GOLDEN_MAGNET) * 4.0
+        val minCd = (MIN_DELIVERY_COOLDOWN_SEC - perkReduction).coerceAtLeast(12.0)
+        val maxCd = (MAX_DELIVERY_COOLDOWN_SEC - perkReduction).coerceAtLeast(minCd + 8.0)
+        return minCd + random.nextDouble() * (maxCd - minCd)
+    }
+
+    private fun randomFestivalCooldown(): Double =
+        MIN_FESTIVAL_COOLDOWN_SEC + random.nextDouble() * (MAX_FESTIVAL_COOLDOWN_SEC - MIN_FESTIVAL_COOLDOWN_SEC)
 
     private fun addEarnings(amount: Double) {
         if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) return
@@ -354,5 +511,9 @@ class GameEngine(
         const val INITIAL_DELIVERY_DELAY_SEC = 18.0
         const val MIN_DELIVERY_COOLDOWN_SEC = 34.0
         const val MAX_DELIVERY_COOLDOWN_SEC = 54.0
+        const val INITIAL_FESTIVAL_DELAY_SEC = 32.0
+        const val MIN_FESTIVAL_COOLDOWN_SEC = 55.0
+        const val MAX_FESTIVAL_COOLDOWN_SEC = 85.0
+        const val WEATHER_CYCLE_DURATION_SEC = 85.0
     }
 }
