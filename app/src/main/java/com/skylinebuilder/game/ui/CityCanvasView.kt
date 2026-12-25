@@ -143,6 +143,10 @@ class CityCanvasView @JvmOverloads constructor(
     private var cameraX = 0f
     private var cameraY = 0f
     private var zoom = 1.0f
+    private var animatedGridSize = CityState.DEFAULT_GRID_SIZE.toFloat()
+    private var expandPreviousSize = 0
+    private var expandFlashTimer = 0f
+    private var hasInitializedGridSize = false
     private var animTimeSec = 0f
     private var lastFrameMs = 0L
     private var lastDeliveryCenterX = -1000f
@@ -183,7 +187,7 @@ class CityCanvasView @JvmOverloads constructor(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                zoom = (zoom * detector.scaleFactor).coerceIn(0.62f, 2.0f)
+                zoom = (zoom * detector.scaleFactor).coerceIn(0.46f, 2.0f)
                 invalidate()
                 return true
             }
@@ -212,10 +216,43 @@ class CityCanvasView @JvmOverloads constructor(
         }
     )
 
+    fun getDefaultZoomForGrid(gridSize: Int): Float = when (gridSize) {
+        5 -> 1.0f
+        6 -> 0.90f
+        7 -> 0.80f
+        else -> 0.72f
+    }
+
     fun resetCamera() {
         cameraX = 0f
         cameraY = 0f
-        zoom = 1.0f
+        zoom = getDefaultZoomForGrid(cityState.gridSize)
+        invalidate()
+    }
+
+    fun triggerLandExpansion(previousSize: Int, newSize: Int) {
+        animatedGridSize = previousSize.toFloat()
+        hasInitializedGridSize = true
+        expandPreviousSize = previousSize
+        expandFlashTimer = 1.8f
+        // Keep current zoom so the player physically watches the island expand past its old border;
+        // only nudge back slightly if zoomed way in or on very large grids.
+        val targetMinZoom = getDefaultZoomForGrid(newSize)
+        if (zoom < targetMinZoom) {
+            zoom = targetMinZoom
+        }
+        cameraX = 0f
+        cameraY = 0f
+        computeMetrics()
+        // Bounce & sparkle along every newly unlocked edge plot
+        for (i in 0 until newSize) {
+            triggerBounce(newSize - 1, i)
+            triggerBounce(i, newSize - 1)
+            spawnSparkles(newSize - 1, i, 0xFF7CFFB2.toInt(), 5)
+            if (i < newSize - 1) {
+                spawnSparkles(i, newSize - 1, 0xFF7CFFB2.toInt(), 5)
+            }
+        }
         invalidate()
     }
 
@@ -339,13 +376,18 @@ class CityCanvasView @JvmOverloads constructor(
     }
 
     private fun computeMetrics() {
-        val gridSpan = cityState.gridSize.toFloat()
-        val availableW = width * 0.90f
-        val availableH = height * 0.54f
-        tileHalfW = min(availableW / (gridSpan * 2.18f), availableH / (gridSpan * 1.18f)).coerceAtLeast(18f)
+        if (!hasInitializedGridSize) {
+            animatedGridSize = cityState.gridSize.toFloat()
+            hasInitializedGridSize = true
+        }
+        // Keep tile size anchored to the starter 5x5 grid so expanding physically grows the island!
+        val baseSpan = CityState.DEFAULT_GRID_SIZE.toFloat()
+        val availableW = width * 0.78f
+        val availableH = height * 0.48f
+        tileHalfW = min(availableW / (baseSpan * 2.15f), availableH / (baseSpan * 1.15f)).coerceAtLeast(20f)
         tileHalfH = tileHalfW * 0.50f
         originX = width * 0.5f
-        originY = height * 0.45f - (gridSpan - 1f) * tileHalfH
+        originY = height * 0.45f - (animatedGridSize - 1f) * tileHalfH
     }
 
     private fun plotToIslandLocal(row: Int, col: Int): Pair<Float, Float> {
@@ -376,6 +418,15 @@ class CityCanvasView @JvmOverloads constructor(
     }
 
     private fun updateEffects(dt: Float) {
+        val targetSize = cityState.gridSize.toFloat()
+        if (abs(animatedGridSize - targetSize) > 0.005f) {
+            animatedGridSize += (targetSize - animatedGridSize) * (dt * 6.5f).coerceAtMost(1f)
+        } else {
+            animatedGridSize = targetSize
+        }
+        if (expandFlashTimer > 0f) {
+            expandFlashTimer = (expandFlashTimer - dt).coerceAtLeast(0f)
+        }
         for (i in bounceProgress.indices) {
             if (bounceProgress[i] > 0f) {
                 bounceProgress[i] = (bounceProgress[i] - dt * 3.4f).coerceAtLeast(0f)
@@ -581,11 +632,11 @@ class CityCanvasView @JvmOverloads constructor(
     private fun drawSkyBridges(canvas: Canvas, timeOfDay: TimeOfDay, cityTier: CityTier) {
         val isNight = timeOfDay == TimeOfDay.NIGHT
         val isSunset = timeOfDay == TimeOfDay.SUNSET
-        val n = cityState.gridSize
+        val n = animatedGridSize
         val pad = 0.62f
-        val leftX = originX - (n - 1 + 1f + pad * 0.6f) * tileHalfW
-        val rightX = originX + (n - 1 + 1f + pad * 0.6f) * tileHalfW
-        val midY = originY + (n - 1) * tileHalfH
+        val leftX = originX - (n - 1f + 1f + pad * 0.6f) * tileHalfW
+        val rightX = originX + (n - 1f + 1f + pad * 0.6f) * tileHalfW
+        val midY = originY + (n - 1f) * tileHalfH
         val bridgeLen = tileHalfW * 1.9f
         val deckColor = IsometricRenderer.tint(if (cityTier == CityTier.METROPOLIS) 0xFFE8D59E else 0xFFCFC8BA, isNight, isSunset)
         val archColor = IsometricRenderer.tint(0xFF8C8579, isNight, isSunset)
@@ -618,16 +669,16 @@ class CityCanvasView @JvmOverloads constructor(
     private fun drawIslandSlab(canvas: Canvas, timeOfDay: TimeOfDay, cityTier: CityTier) {
         val isNight = timeOfDay == TimeOfDay.NIGHT
         val isSunset = timeOfDay == TimeOfDay.SUNSET
-        val n = cityState.gridSize
+        val n = animatedGridSize
         val pad = 0.66f
 
         val topX = originX
         val topY = originY - (1f + pad * 0.6f) * tileHalfH
-        val rightX = originX + (n - 1 + 1f + pad * 0.6f) * tileHalfW
-        val rightY = originY + (n - 1) * tileHalfH
+        val rightX = originX + (n - 1f + 1f + pad * 0.6f) * tileHalfW
+        val rightY = originY + (n - 1f) * tileHalfH
         val bottomX = originX
-        val bottomY = originY + (n - 1) * 2f * tileHalfH + (1f + pad * 0.6f) * tileHalfH
-        val leftX = originX - (n - 1 + 1f + pad * 0.6f) * tileHalfW
+        val bottomY = originY + (n - 1f) * 2f * tileHalfH + (1f + pad * 0.6f) * tileHalfH
+        val leftX = originX - (n - 1f + 1f + pad * 0.6f) * tileHalfW
         val leftY = rightY
 
         val cliffDepth = tileHalfW * 1.18f
@@ -675,15 +726,39 @@ class CityCanvasView @JvmOverloads constructor(
         path.close()
         fillPaint.color = IsometricRenderer.tint(0xFF76B865, isNight, isSunset)
         canvas.drawPath(path, fillPaint)
+
+        // Bright emerald/gold pulse rim right after expanding land
+        if (expandFlashTimer > 0f && expandPreviousSize > 0) {
+            val alpha = ((expandFlashTimer / 1.8f) * 235).toInt().coerceIn(0, 235)
+            strokePaint.color = Color.argb(alpha, 124, 255, 178)
+            strokePaint.strokeWidth = (tileHalfW * 0.09f).coerceAtLeast(2.8f)
+            canvas.drawPath(path, strokePaint)
+
+            // Faint outline showing where the old smaller island ended
+            val p = expandPreviousSize.toFloat()
+            val oldRightX = originX + (p - 1f + 1f + pad * 0.35f) * tileHalfW
+            val oldRightY = originY + (p - 1f) * tileHalfH
+            val oldBottomY = originY + (p - 1f) * 2f * tileHalfH + (1f + pad * 0.35f) * tileHalfH
+            val oldLeftX = originX - (p - 1f + 1f + pad * 0.35f) * tileHalfW
+            strokePaint.color = Color.argb((alpha * 0.55f).toInt(), 255, 238, 150)
+            strokePaint.strokeWidth = (tileHalfW * 0.055f).coerceAtLeast(1.8f)
+            path.reset()
+            path.moveTo(topX, topY + pad * 0.25f * tileHalfH)
+            path.lineTo(oldRightX, oldRightY)
+            path.lineTo(bottomX, oldBottomY)
+            path.lineTo(oldLeftX, oldRightY)
+            path.close()
+            canvas.drawPath(path, strokePaint)
+        }
     }
 
     private fun drawPlazaFountains(canvas: Canvas, timeOfDay: TimeOfDay, cityTier: CityTier) {
         val isNight = timeOfDay == TimeOfDay.NIGHT
         val isSunset = timeOfDay == TimeOfDay.SUNSET
-        val n = cityState.gridSize
+        val n = animatedGridSize
         val corners = mutableListOf(originX to (originY - tileHalfH * 1.15f))
         if (cityTier == CityTier.METROPOLIS) {
-            corners.add(originX to (originY + (n - 1) * 2f * tileHalfH + tileHalfH * 1.08f))
+            corners.add(originX to (originY + (n - 1f) * 2f * tileHalfH + tileHalfH * 1.08f))
         }
         val r = tileHalfW * 0.34f
         for ((fx, fy) in corners) {

@@ -169,13 +169,12 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 ).show()
                 return@setOnClickListener
             }
+            val prevSize = engine.state.gridSize
             val expandedTo = engine.expandGrid()
             if (expandedTo != null) {
                 buzz()
-                binding.cityCanvas.resetCamera()
-                binding.cityCanvas.triggerAllPlotsBounce()
+                binding.cityCanvas.triggerLandExpansion(prevSize, expandedTo)
                 val mid = expandedTo / 2
-                binding.cityCanvas.spawnSparkles(mid, mid, 0xFF7CFFB2.toInt(), 24)
                 binding.cityCanvas.spawnFloatingText(mid, mid, "$expandedTo×$expandedTo Island!", 0xFF7CFFB2.toInt())
                 Toast.makeText(this, "Island expanded to $expandedTo×$expandedTo!", Toast.LENGTH_SHORT).show()
                 storage.save(engine.state)
