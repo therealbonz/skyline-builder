@@ -223,7 +223,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 buzz()
                 val mid = engine.state.gridSize / 2
                 binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFCA45.toInt(), 18)
-                binding.cityCanvas.spawnFloatingText(mid, mid, "RUSH ×2!", 0xFFFFE57F.toInt())
+                binding.cityCanvas.spawnFloatingText(mid, mid, "RUSH ×5!", 0xFFFFE57F.toInt())
                 updateHud()
             } else {
                 Toast.makeText(this, "Rush Hour recharges as your city runs.", Toast.LENGTH_SHORT).show()
@@ -833,7 +833,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         // Rush Hour button state
         when {
             s.rushActiveRemainingSec > 0.0 -> {
-                binding.btnRushHour.text = "×2 • ${s.rushActiveRemainingSec.roundToInt()}s"
+                binding.btnRushHour.text = "×5 • ${s.rushActiveRemainingSec.roundToInt()}s"
                 binding.btnRushHour.backgroundTintList = ColorStateList.valueOf(
                     ContextCompat.getColor(this, R.color.brand_teal)
                 )

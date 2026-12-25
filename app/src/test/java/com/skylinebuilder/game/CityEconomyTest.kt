@@ -215,14 +215,14 @@ class CityEconomyTest {
     }
 
     @Test
-    fun `rush hour doubles income after charging`() {
+    fun `rush hour multiplies income by 5 after charging`() {
         val engine = GameEngine(CityState(cash = 100.0))
         engine.build(BuildingType.COTTAGE, 0, 0)
         assertFalse(engine.activateRushHour())
         repeat(30) { engine.tick(2.0) }
         assertTrue(engine.isRushReady())
         assertTrue(engine.activateRushHour())
-        assertEquals(2.0, engine.getCurrentIncomePerSec(), 0.001)
+        assertEquals(5.0, engine.getCurrentIncomePerSec(), 0.001)
     }
 
     @Test

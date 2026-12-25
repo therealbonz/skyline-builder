@@ -23,7 +23,7 @@ A cozy isometric city-builder idle tycoon app for Android (Kotlin). Place buildi
   - **Golden Deliveries**: Random floating golden gift crates appear over your buildings with countdown rings — tap them for big cash bursts.
   - **Buy ×1 / ×5 / Max Upgrades**: Exact bulk upgrade toggles in the building inspector with **×2 milestone multipliers** at Lv 5, 10, 25, and 50.
   - **Visual City Tiers**: Your island evolves through **Hamlet → Town → City → Metropolis**, bringing parting clouds, animated marble fountains, arched sky bridges, and golden skyline trim.
-  - **Day / Sunset / Night Lighting**, **Rush Hour (×2 for 15s)**, **12 City Goals**, **Offline Earnings** (up to 8h), and **Golden Permits** prestige resets.
+  - **Day / Sunset / Night Lighting**, **Rush Hour (×5 for 15s)**, **12 City Goals**, **Offline Earnings** (up to 8h), and **Golden Permits** prestige resets.
 - **Release Readiness**:
   - Environment-driven release signing config in `app/build.gradle`.
   - Automated GitHub Actions build, release publishing, and optional SSH VPS auto-deploy — see [`DEPLOY.md`](DEPLOY.md).

@@ -27,7 +27,7 @@ object CityEconomy {
     const val PERMIT_BONUS_PER_PERMIT = 0.25
     const val RUSH_CHARGE_DURATION_SEC = 60.0
     const val RUSH_ACTIVE_DURATION_SEC = 15.0
-    const val RUSH_MULTIPLIER = 2.0
+    const val RUSH_MULTIPLIER = 5.0
     const val MAX_BULK_UPGRADE_STEP = 100
 
     val MILESTONE_LEVELS = intArrayOf(5, 10, 25, 50)
