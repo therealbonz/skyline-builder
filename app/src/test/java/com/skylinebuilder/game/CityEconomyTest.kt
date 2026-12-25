@@ -7,12 +7,14 @@ import com.skylinebuilder.game.game.NumberFormatter
 import com.skylinebuilder.game.game.TapPlotOutcome
 import com.skylinebuilder.game.model.BuildingType
 import com.skylinebuilder.game.model.CityState
+import com.skylinebuilder.game.model.CityTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class CityEconomyTest {
 
@@ -67,13 +69,7 @@ class CityEconomyTest {
         engine.build(BuildingType.BAKERY, 2, 3)
         engine.build(BuildingType.CAFE, 1, 2)
         engine.build(BuildingType.WINDMILL, 3, 2)
-        engine.tick(1.0)
-        engine.tick(1.0)
-        engine.tick(1.0)
-        engine.tick(1.0)
-        engine.tick(1.0)
-        engine.tick(1.0)
-        engine.tick(1.0)
+        repeat(7) { engine.tick(1.0) }
 
         val center = engine.state.getPlot(2, 2)!!
         assertEquals(3, CityEconomy.getAdjacencyUniqueTypes(engine.state, center))
@@ -103,6 +99,98 @@ class CityEconomyTest {
     }
 
     @Test
+    fun `bulk upgrade x5 and max buy exact levels and detect milestones`() {
+        val engine = GameEngine(CityState(cash = 50_000.0))
+        engine.build(BuildingType.COTTAGE, 0, 0)
+        val q5 = CityEconomy.quoteFixedUpgrade(BuildingType.COTTAGE, 1, 5)
+        assertEquals(5, q5.levelsToBuy)
+        assertEquals(6, q5.targetLevel)
+
+        val res5 = engine.upgradeLevels(0, 0, 5)
+        assertEquals(5, res5.levelsBought)
+        assertEquals(6, res5.newLevel)
+        assertTrue(res5.hitMilestone) // crossed Lv 5!
+
+        val maxQuote = CityEconomy.quoteMaxUpgrade(BuildingType.COTTAGE, 6, engine.state.cash)
+        assertTrue(maxQuote.levelsToBuy > 0)
+        val maxRes = engine.upgradeMax(0, 0)
+        assertEquals(maxQuote.levelsToBuy, maxRes.levelsBought)
+        assertTrue(engine.state.cash >= 0.0)
+    }
+
+    @Test
+    fun `grid expands from 5x5 to 8x8 while preserving existing buildings`() {
+        val engine = GameEngine(CityState(cash = 1_000_000.0))
+        engine.build(BuildingType.COTTAGE, 2, 2)
+        engine.upgradeLevels(2, 2, 3)
+
+        assertEquals(6, engine.expandGrid())
+        assertEquals(36, engine.state.plots.size)
+        assertEquals(BuildingType.COTTAGE, engine.state.getPlot(2, 2)!!.buildingType)
+        assertEquals(4, engine.state.getPlot(2, 2)!!.level)
+
+        assertEquals(7, engine.expandGrid())
+        assertEquals(8, engine.expandGrid())
+        assertNull(engine.expandGrid()) // maxed at 8x8
+        assertEquals(64, engine.state.plots.size)
+        assertNotNull(engine.state.getPlot(7, 7))
+        assertEquals(BuildingType.COTTAGE, engine.state.getPlot(2, 2)!!.buildingType)
+    }
+
+    @Test
+    fun `move and swap preserve building levels and follow golden delivery`() {
+        val engine = GameEngine(CityState(cash = 5_000.0, lifetimeEarnings = 5_000.0), Random(1))
+        engine.build(BuildingType.COTTAGE, 0, 0)
+        engine.upgradeLevels(0, 0, 2)
+        val delivery = engine.spawnGoldenDeliveryNow()
+        assertNotNull(delivery)
+        assertEquals(0, delivery!!.row)
+
+        val moveRes = engine.moveOrSwap(0, 0, 3, 3)
+        assertTrue(moveRes.success)
+        assertFalse(moveRes.swapped)
+        assertTrue(engine.state.getPlot(0, 0)!!.isEmpty)
+        assertEquals(BuildingType.COTTAGE, engine.state.getPlot(3, 3)!!.buildingType)
+        assertEquals(3, engine.state.getPlot(3, 3)!!.level)
+        assertEquals(3, engine.activeDelivery!!.row)
+        assertEquals(3, engine.activeDelivery!!.col)
+
+        engine.build(BuildingType.BAKERY, 1, 1)
+        val swapRes = engine.moveOrSwap(3, 3, 1, 1)
+        assertTrue(swapRes.success)
+        assertTrue(swapRes.swapped)
+        assertEquals(BuildingType.BAKERY, engine.state.getPlot(3, 3)!!.buildingType)
+        assertEquals(BuildingType.COTTAGE, engine.state.getPlot(1, 1)!!.buildingType)
+        assertEquals(1, engine.activeDelivery!!.row)
+    }
+
+    @Test
+    fun `golden delivery spawns, can be claimed for cash, and increments counter`() {
+        val engine = GameEngine(CityState(cash = 100.0), Random(2))
+        engine.build(BuildingType.COTTAGE, 0, 0)
+        val delivery = engine.spawnGoldenDeliveryNow()
+        assertNotNull(delivery)
+        val cashBefore = engine.state.cash
+        val claimed = engine.claimGoldenDelivery()
+        assertNotNull(claimed)
+        assertNull(engine.activeDelivery)
+        assertEquals(1, engine.state.totalGoldenDeliveries)
+        assertEquals(cashBefore + claimed!!.rewardCash, engine.state.cash, 0.001)
+    }
+
+    @Test
+    fun `city tiers progress from hamlet to metropolis`() {
+        val state = CityState(lifetimeEarnings = 0.0)
+        assertEquals(CityTier.HAMLET, CityEconomy.getCityTier(state))
+        state.lifetimeEarnings = 3_000.0
+        assertEquals(CityTier.TOWN, CityEconomy.getCityTier(state))
+        state.lifetimeEarnings = 70_000.0
+        assertEquals(CityTier.CITY, CityEconomy.getCityTier(state))
+        state.lifetimeEarnings = 800_000.0
+        assertEquals(CityTier.METROPOLIS, CityEconomy.getCityTier(state))
+    }
+
+    @Test
     fun `demolish refunds 70 percent of invested cash`() {
         val engine = GameEngine(CityState(cash = 500.0))
         engine.build(BuildingType.COTTAGE, 0, 0)
@@ -119,7 +207,7 @@ class CityEconomyTest {
     @Test
     fun `offline earnings are capped at 8 hours`() {
         val engine = GameEngine(CityState(cash = 100.0))
-        engine.build(BuildingType.COTTAGE, 0, 0) // $1/s
+        engine.build(BuildingType.COTTAGE, 0, 0)
         val (earned, cappedSec) = engine.applyOfflineEarnings(24.0 * 3600.0)
         assertEquals(CityEconomy.MAX_OFFLINE_SECONDS, cappedSec, 0.001)
         val expected = kotlin.math.floor(1.0 * CityEconomy.MAX_OFFLINE_SECONDS * CityEconomy.OFFLINE_EFFICIENCY)
@@ -138,14 +226,17 @@ class CityEconomyTest {
     }
 
     @Test
-    fun `prestige grants permanent golden permits and resets island`() {
+    fun `prestige grants permanent golden permits and resets grid to 5x5`() {
         val state = CityState(cash = 100.0, runEarnings = 20_000_000.0, lifetimeEarnings = 20_000_000.0)
+        state.expandGridTo(7)
         val engine = GameEngine(state)
         engine.build(BuildingType.COTTAGE, 0, 0)
         assertTrue(engine.canPrestige())
         val earned = engine.performPrestige()
         assertEquals(2, earned)
         assertEquals(2, engine.state.goldenPermits)
+        assertEquals(5, engine.state.gridSize)
+        assertEquals(25, engine.state.plots.size)
         assertEquals(0.0, engine.state.runEarnings, 0.001)
         assertTrue(engine.state.getPlot(0, 0)!!.isEmpty)
         assertEquals(1.5, CityEconomy.getPermitMultiplier(engine.state.goldenPermits), 0.001)

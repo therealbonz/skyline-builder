@@ -2,12 +2,19 @@ package com.skylinebuilder.game.game
 
 import com.skylinebuilder.game.model.BuildingType
 import com.skylinebuilder.game.model.CityState
+import com.skylinebuilder.game.model.CityTier
 import com.skylinebuilder.game.model.PlotState
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
+
+data class BulkUpgradeQuote(
+    val levelsToBuy: Int,
+    val totalCost: Double,
+    val targetLevel: Int
+)
 
 object CityEconomy {
     const val UPGRADE_COST_GROWTH = 1.48
@@ -21,6 +28,7 @@ object CityEconomy {
     const val RUSH_CHARGE_DURATION_SEC = 60.0
     const val RUSH_ACTIVE_DURATION_SEC = 15.0
     const val RUSH_MULTIPLIER = 2.0
+    const val MAX_BULK_UPGRADE_STEP = 100
 
     val MILESTONE_LEVELS = intArrayOf(5, 10, 25, 50)
 
@@ -33,6 +41,29 @@ object CityEconomy {
 
     fun isUnlocked(type: BuildingType, state: CityState): Boolean {
         return state.lifetimeEarnings >= type.unlockLifetimeEarnings
+    }
+
+    /** Cost to expand the island grid from currentSize to currentSize + 1, or null if maxed. */
+    fun getGridExpansionCost(currentGridSize: Int): Double? = when (currentGridSize) {
+        5 -> 2_500.0
+        6 -> 35_000.0
+        7 -> 450_000.0
+        else -> null
+    }
+
+    fun canExpandGrid(state: CityState): Boolean {
+        val cost = getGridExpansionCost(state.gridSize) ?: return false
+        return state.cash >= cost
+    }
+
+    fun getCityTier(state: CityState): CityTier {
+        val builtCount = state.plots.count { it.isBuilt }
+        return when {
+            state.lifetimeEarnings >= 750_000.0 || state.gridSize >= 8 -> CityTier.METROPOLIS
+            state.lifetimeEarnings >= 65_000.0 || state.gridSize >= 7 -> CityTier.CITY
+            state.lifetimeEarnings >= 2_500.0 || builtCount >= 6 || state.gridSize >= 6 -> CityTier.TOWN
+            else -> CityTier.HAMLET
+        }
     }
 
     /**
@@ -50,6 +81,38 @@ object CityEconomy {
         val safeLevel = currentLevel.coerceAtLeast(1)
         val scaled = type.baseCost * 0.85 * UPGRADE_COST_GROWTH.pow((safeLevel - 1).toDouble())
         return ceil(max(10.0, scaled))
+    }
+
+    /** Calculates exact cost to buy [count] consecutive levels starting at [currentLevel]. */
+    fun quoteFixedUpgrade(type: BuildingType, currentLevel: Int, count: Int): BulkUpgradeQuote {
+        val safeCount = count.coerceIn(1, MAX_BULK_UPGRADE_STEP)
+        var total = 0.0
+        var lvl = currentLevel.coerceAtLeast(1)
+        for (i in 0 until safeCount) {
+            total += getUpgradeCost(type, lvl)
+            lvl++
+        }
+        return BulkUpgradeQuote(levelsToBuy = safeCount, totalCost = total, targetLevel = lvl)
+    }
+
+    /** Calculates maximum affordable levels (up to 100) using [availableCash]. */
+    fun quoteMaxUpgrade(type: BuildingType, currentLevel: Int, availableCash: Double): BulkUpgradeQuote {
+        var total = 0.0
+        var lvl = currentLevel.coerceAtLeast(1)
+        var bought = 0
+        while (bought < MAX_BULK_UPGRADE_STEP) {
+            val next = getUpgradeCost(type, lvl)
+            if (total + next > availableCash) break
+            total += next
+            lvl++
+            bought++
+        }
+        return if (bought == 0) {
+            val one = getUpgradeCost(type, currentLevel)
+            BulkUpgradeQuote(levelsToBuy = 0, totalCost = one, targetLevel = currentLevel.coerceAtLeast(1))
+        } else {
+            BulkUpgradeQuote(levelsToBuy = bought, totalCost = total, targetLevel = lvl)
+        }
     }
 
     /** Milestone multiplier unlocked at Lv 5, 10, 25, 50 (each x2). */
@@ -131,6 +194,12 @@ object CityEconomy {
         val plotRate = getPlotIncomePerSec(state, plot, comboMultiplier = comboMultiplier)
         if (plotRate <= 0.0) return 0.0
         return max(1.0, plotRate * 1.25)
+    }
+
+    /** Reward cash for tapping a random Golden Delivery pop-up. */
+    fun getGoldenDeliveryReward(state: CityState): Double {
+        val passiveRate = getTotalIncomePerSec(state, comboMultiplier = 1.0, includeRush = false)
+        return max(25.0, ceil(passiveRate * 22.0))
     }
 
     fun getDemolishRefund(plot: PlotState): Double {

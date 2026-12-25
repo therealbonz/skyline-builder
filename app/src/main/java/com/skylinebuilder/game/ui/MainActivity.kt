@@ -1,11 +1,11 @@
 package com.skylinebuilder.game.ui
 
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
-import android.view.LayoutInflater
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -30,12 +30,15 @@ import com.skylinebuilder.game.game.GameEngine
 import com.skylinebuilder.game.game.NumberFormatter
 import com.skylinebuilder.game.game.TapPlotOutcome
 import com.skylinebuilder.game.model.BuildingType
+import com.skylinebuilder.game.model.CityTier
 import com.skylinebuilder.game.model.PlotState
 import com.skylinebuilder.game.model.TimeOfDay
 import com.skylinebuilder.game.storage.CityStorage
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
+
+    private enum class UpgradeMode { X1, X5, MAX }
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var storage: CityStorage
@@ -46,7 +49,9 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
     private var lastTickMs = 0L
     private var autoSaveAccumSec = 0.0
     private var lastShopRefreshMs = 0L
+    private var lastObservedTier: CityTier = CityTier.HAMLET
 
+    private var upgradeMode: UpgradeMode = UpgradeMode.X1
     private var activeInspectorPlot: PlotState? = null
     private var activeInspectorBinding: SheetBuildingInspectorBinding? = null
     private var activeInspectorDialog: BottomSheetDialog? = null
@@ -67,10 +72,25 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 buzz()
             }
 
+            if (result.spawnedDelivery != null) {
+                val d = result.spawnedDelivery
+                binding.cityCanvas.spawnSparkles(d.row, d.col, 0xFFFFD84D.toInt(), 10)
+                buzz()
+            }
+            binding.cityCanvas.activeDelivery = engine.activeDelivery
+
+            val newTier = engine.getCityTier()
+            if (newTier.level > lastObservedTier.level) {
+                lastObservedTier = newTier
+                binding.cityCanvas.triggerAllPlotsBounce()
+                val mid = engine.state.gridSize / 2
+                binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFE57F.toInt(), 22)
+                Toast.makeText(this@MainActivity, "City grew to ${newTier.displayName}! (${newTier.subtitle})", Toast.LENGTH_LONG).show()
+            }
+
             updateHud()
             refreshOpenInspector()
 
-            // Periodically refresh shop affordability states without thrashing RecyclerView
             if (now - lastShopRefreshMs > 450L) {
                 shopAdapter.refresh(engine.state, binding.cityCanvas.pendingBuildType)
                 lastShopRefreshMs = now
@@ -97,6 +117,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         storage = CityStorage(this)
         val loadedState = storage.load()
         engine = GameEngine(loadedState)
+        lastObservedTier = engine.getCityTier()
 
         binding.cityCanvas.cityState = engine.state
         binding.cityCanvas.listener = this
@@ -125,7 +146,41 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
 
     private fun setupListeners() {
         binding.btnCancelBuild.setOnClickListener {
-            setBuildMode(null)
+            clearActiveModes()
+        }
+
+        binding.btnMoveTool.setOnClickListener {
+            buzz()
+            if (binding.cityCanvas.moveModeActive) {
+                clearActiveModes()
+            } else {
+                enterMoveMode(null)
+            }
+        }
+
+        binding.btnExpandLand.setOnClickListener {
+            val nextSize = engine.state.gridSize + 1
+            val cost = CityEconomy.getGridExpansionCost(engine.state.gridSize) ?: return@setOnClickListener
+            if (engine.state.cash < cost) {
+                Toast.makeText(
+                    this,
+                    "Need ${NumberFormatter.formatMoney(cost)} to expand to $nextSize×$nextSize.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@setOnClickListener
+            }
+            val expandedTo = engine.expandGrid()
+            if (expandedTo != null) {
+                buzz()
+                binding.cityCanvas.resetCamera()
+                binding.cityCanvas.triggerAllPlotsBounce()
+                val mid = expandedTo / 2
+                binding.cityCanvas.spawnSparkles(mid, mid, 0xFF7CFFB2.toInt(), 24)
+                binding.cityCanvas.spawnFloatingText(mid, mid, "$expandedTo×$expandedTo Island!", 0xFF7CFFB2.toInt())
+                Toast.makeText(this, "Island expanded to $expandedTo×$expandedTo!", Toast.LENGTH_SHORT).show()
+                storage.save(engine.state)
+                updateHud()
+            }
         }
 
         binding.btnGoals.setOnClickListener {
@@ -139,8 +194,9 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 val goal = engine.claimGoal(claimable.first().id)
                 if (goal != null) {
                     buzz()
-                    binding.cityCanvas.spawnFloatingText(2, 2, "+${NumberFormatter.formatMoney(goal.rewardCash)}", 0xFFFFE57F.toInt())
-                    binding.cityCanvas.spawnSparkles(2, 2, 0xFFFFD84D.toInt(), 16)
+                    val mid = engine.state.gridSize / 2
+                    binding.cityCanvas.spawnFloatingText(mid, mid, "+${NumberFormatter.formatMoney(goal.rewardCash)}", 0xFFFFE57F.toInt())
+                    binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFD84D.toInt(), 16)
                     Toast.makeText(this, "Goal claimed: +${NumberFormatter.formatMoney(goal.rewardCash)}!", Toast.LENGTH_SHORT).show()
                     storage.save(engine.state)
                     updateHud()
@@ -166,13 +222,46 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         binding.btnRushHour.setOnClickListener {
             if (engine.activateRushHour()) {
                 buzz()
-                binding.cityCanvas.spawnSparkles(2, 2, 0xFFFFCA45.toInt(), 18)
-                binding.cityCanvas.spawnFloatingText(2, 2, "RUSH ×2!", 0xFFFFE57F.toInt())
+                val mid = engine.state.gridSize / 2
+                binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFCA45.toInt(), 18)
+                binding.cityCanvas.spawnFloatingText(mid, mid, "RUSH ×2!", 0xFFFFE57F.toInt())
                 updateHud()
             } else {
                 Toast.makeText(this, "Rush Hour recharges as your city runs.", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun clearActiveModes() {
+        binding.cityCanvas.pendingBuildType = null
+        binding.cityCanvas.moveModeActive = false
+        binding.cityCanvas.moveSourceCoord = null
+        binding.buildModeBanner.visibility = View.GONE
+        updateMoveButtonVisual()
+        shopAdapter.refresh(engine.state, null)
+    }
+
+    private fun enterMoveMode(initialSource: Pair<Int, Int>?) {
+        binding.cityCanvas.pendingBuildType = null
+        binding.cityCanvas.moveModeActive = true
+        binding.cityCanvas.moveSourceCoord = initialSource
+        binding.buildModeBanner.visibility = View.VISIBLE
+        if (initialSource == null) {
+            binding.tvBuildModePrompt.text = "Move Mode: Tap a building to pick up"
+        } else {
+            val name = engine.state.getPlot(initialSource.first, initialSource.second)?.buildingType?.displayName ?: "building"
+            binding.tvBuildModePrompt.text = "Moving $name: Tap any plot to place or swap"
+        }
+        updateMoveButtonVisual()
+        shopAdapter.refresh(engine.state, null)
+    }
+
+    private fun updateMoveButtonVisual() {
+        val active = binding.cityCanvas.moveModeActive
+        binding.btnMoveTool.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, if (active) R.color.brand_amber else R.color.card_bg_locked)
+        )
+        binding.btnMoveTool.text = if (active) "Moving" else "Move"
     }
 
     private fun onShopCardClicked(type: BuildingType) {
@@ -195,28 +284,80 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             return
         }
         if (binding.cityCanvas.pendingBuildType == type) {
-            setBuildMode(null)
+            clearActiveModes()
         } else {
             setBuildMode(type)
         }
     }
 
     private fun setBuildMode(type: BuildingType?) {
-        binding.cityCanvas.pendingBuildType = type
         if (type == null) {
-            binding.buildModeBanner.visibility = View.GONE
-        } else {
-            binding.buildModeBanner.visibility = View.VISIBLE
-            binding.tvBuildModePrompt.text =
-                "Tap an empty plot to build ${type.displayName} (${NumberFormatter.formatMoney(CityEconomy.getBuildCost(type, engine.state))})"
+            clearActiveModes()
+            return
         }
+        binding.cityCanvas.moveModeActive = false
+        binding.cityCanvas.moveSourceCoord = null
+        binding.cityCanvas.pendingBuildType = type
+        binding.buildModeBanner.visibility = View.VISIBLE
+        binding.tvBuildModePrompt.text =
+            "Tap an empty plot to build ${type.displayName} (${NumberFormatter.formatMoney(CityEconomy.getBuildCost(type, engine.state))})"
+        updateMoveButtonVisual()
         shopAdapter.refresh(engine.state, type)
     }
 
+    override fun onGoldenDeliveryTapped() {
+        val delivery = engine.claimGoldenDelivery() ?: return
+        binding.cityCanvas.activeDelivery = null
+        buzz()
+        binding.cityCanvas.triggerBounce(delivery.row, delivery.col)
+        binding.cityCanvas.spawnSparkles(delivery.row, delivery.col, 0xFFFFD84D.toInt(), 22)
+        binding.cityCanvas.spawnFloatingText(
+            delivery.row, delivery.col,
+            "GOLDEN +${NumberFormatter.formatMoney(delivery.rewardCash)}!",
+            0xFFFFE57F.toInt()
+        )
+        storage.save(engine.state)
+        updateHud()
+    }
+
     override fun onPlotTapped(row: Int, col: Int) {
-        val pending = binding.cityCanvas.pendingBuildType
         val plot = engine.state.getPlot(row, col) ?: return
 
+        // Handle Move / Swap mode first
+        if (binding.cityCanvas.moveModeActive) {
+            val source = binding.cityCanvas.moveSourceCoord
+            if (source == null) {
+                if (plot.isEmpty) {
+                    Toast.makeText(this, "Pick an occupied building to move.", Toast.LENGTH_SHORT).show()
+                } else {
+                    buzz()
+                    enterMoveMode(row to col)
+                }
+            } else if (source == row to col) {
+                enterMoveMode(null)
+            } else {
+                val res = engine.moveOrSwap(source.first, source.second, row, col)
+                if (res.success) {
+                    buzz()
+                    binding.cityCanvas.triggerBounce(row, col)
+                    if (res.swapped) binding.cityCanvas.triggerBounce(source.first, source.second)
+                    val synergy = CityEconomy.getAdjacencyUniqueTypes(engine.state, plot)
+                    val msg = when {
+                        synergy > 0 -> "Synergy +${synergy * 10}%!"
+                        res.swapped -> "Swapped!"
+                        else -> "Moved!"
+                    }
+                    binding.cityCanvas.spawnFloatingText(row, col, msg, 0xFF7CFFB2.toInt())
+                    binding.cityCanvas.spawnSparkles(row, col, 0xFF7ED6DF.toInt(), 10)
+                    storage.save(engine.state)
+                    clearActiveModes()
+                    updateHud()
+                }
+            }
+            return
+        }
+
+        val pending = binding.cityCanvas.pendingBuildType
         if (pending != null) {
             if (plot.isEmpty) {
                 placeBuilding(pending, row, col)
@@ -285,7 +426,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         binding.cityCanvas.spawnFloatingText(
             row, col, label, if (synergyCount > 0) 0xFF7CFFB2.toInt() else 0xFFFFFFFF.toInt()
         )
-        setBuildMode(null)
+        clearActiveModes()
         storage.save(engine.state)
         updateHud()
     }
@@ -338,23 +479,43 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         sheet.tvInspectorName.text = type.displayName
         sheet.tvInspectorDesc.text = type.description
 
+        sheet.btnBuyX1.setOnClickListener {
+            upgradeMode = UpgradeMode.X1
+            refreshOpenInspector()
+        }
+        sheet.btnBuyX5.setOnClickListener {
+            upgradeMode = UpgradeMode.X5
+            refreshOpenInspector()
+        }
+        sheet.btnBuyMax.setOnClickListener {
+            upgradeMode = UpgradeMode.MAX
+            refreshOpenInspector()
+        }
+
         sheet.btnUpgrade.setOnClickListener {
-            val prevLevel = plot.level
-            if (engine.upgrade(plot.row, plot.col)) {
+            val result = when (upgradeMode) {
+                UpgradeMode.X1 -> engine.upgradeLevels(plot.row, plot.col, 1)
+                UpgradeMode.X5 -> engine.upgradeLevels(plot.row, plot.col, 5)
+                UpgradeMode.MAX -> engine.upgradeMax(plot.row, plot.col)
+            }
+            if (result.levelsBought > 0) {
                 buzz()
                 binding.cityCanvas.triggerBounce(plot.row, plot.col)
-                val hitMilestone = CityEconomy.MILESTONE_LEVELS.contains(plot.level) && prevLevel < plot.level
-                binding.cityCanvas.spawnSparkles(plot.row, plot.col, 0xFFFFD84D.toInt(), if (hitMilestone) 20 else 10)
-                binding.cityCanvas.spawnFloatingText(
-                    plot.row, plot.col,
-                    if (hitMilestone) "Lv ${plot.level}! ×2!" else "Lv ${plot.level}!",
-                    0xFFFFE57F.toInt()
+                binding.cityCanvas.spawnSparkles(
+                    plot.row, plot.col, 0xFFFFD84D.toInt(),
+                    if (result.hitMilestone) 22 else 10
                 )
+                val msg = when {
+                    result.hitMilestone -> "Lv ${result.newLevel}! ×2!"
+                    result.levelsBought > 1 -> "+${result.levelsBought} Lv (${result.newLevel})!"
+                    else -> "Lv ${result.newLevel}!"
+                }
+                binding.cityCanvas.spawnFloatingText(plot.row, plot.col, msg, 0xFFFFE57F.toInt())
                 storage.save(engine.state)
                 updateHud()
                 refreshOpenInspector()
             } else {
-                Toast.makeText(this, "Not enough cash to upgrade yet.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Not enough cash for that upgrade.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -369,6 +530,12 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 updateHud()
                 refreshOpenInspector()
             }
+        }
+
+        sheet.btnMoveBuilding.setOnClickListener {
+            val src = plot.row to plot.col
+            dialog.dismiss()
+            enterMoveMode(src)
         }
 
         sheet.btnDemolish.setOnClickListener {
@@ -416,14 +583,29 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         val nextMilestone = CityEconomy.getNextMilestoneLevel(plot.level)
         sheet.tvInspectorMilestone.text = if (nextMilestone != null) "Lv $nextMilestone" else "MAX"
 
-        val upCost = CityEconomy.getUpgradeCost(type, plot.level)
-        val canUpgrade = engine.state.cash >= upCost
-        sheet.btnUpgrade.text = "Upgrade to Lv ${plot.level + 1} • ${NumberFormatter.formatMoney(upCost)}"
-        sheet.btnUpgrade.isEnabled = canUpgrade
-        sheet.btnUpgrade.alpha = if (canUpgrade) 1f else 0.55f
+        // Highlight active x1 / x5 / Max chip
+        val selectedTint = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.brand_amber))
+        val idleTint = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.card_bg_locked))
+        sheet.btnBuyX1.backgroundTintList = if (upgradeMode == UpgradeMode.X1) selectedTint else idleTint
+        sheet.btnBuyX5.backgroundTintList = if (upgradeMode == UpgradeMode.X5) selectedTint else idleTint
+        sheet.btnBuyMax.backgroundTintList = if (upgradeMode == UpgradeMode.MAX) selectedTint else idleTint
+
+        val quote = when (upgradeMode) {
+            UpgradeMode.X1 -> CityEconomy.quoteFixedUpgrade(type, plot.level, 1)
+            UpgradeMode.X5 -> CityEconomy.quoteFixedUpgrade(type, plot.level, 5)
+            UpgradeMode.MAX -> CityEconomy.quoteMaxUpgrade(type, plot.level, engine.state.cash)
+        }
+        val canAfford = quote.levelsToBuy > 0 && engine.state.cash >= quote.totalCost
+        sheet.btnUpgrade.text = if (quote.levelsToBuy <= 0) {
+            "Need ${NumberFormatter.formatMoney(quote.totalCost)} for Lv ${plot.level + 1}"
+        } else {
+            "Upgrade +${quote.levelsToBuy} → Lv ${quote.targetLevel} • ${NumberFormatter.formatMoney(quote.totalCost)}"
+        }
+        sheet.btnUpgrade.isEnabled = canAfford
+        sheet.btnUpgrade.alpha = if (canAfford) 1f else 0.55f
 
         val refund = CityEconomy.getDemolishRefund(plot)
-        sheet.btnDemolish.text = "Demolish (+${NumberFormatter.formatMoney(refund)})"
+        sheet.btnDemolish.text = "Sell ${NumberFormatter.formatMoney(refund)}"
     }
 
     private fun showGoalsSheet() {
@@ -433,13 +615,14 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
 
         fun populate() {
             val s = engine.state
+            val tier = engine.getCityTier()
             sheet.tvStatsLine.text =
-                "Lifetime: ${NumberFormatter.formatMoney(s.lifetimeEarnings)} • Built: ${s.totalBuildingsBuilt} • Upgrades: ${s.totalUpgrades}"
+                "${tier.displayName} (${s.gridSize}×${s.gridSize}) • Lifetime: ${NumberFormatter.formatMoney(s.lifetimeEarnings)} • Deliveries: ${s.totalGoldenDeliveries}"
 
             val pendingPermits = CityEconomy.getPendingGoldenPermits(s.runEarnings)
             if (pendingPermits > 0) {
                 sheet.tvPrestigeInfo.text =
-                    "Ready! Expand now for +$pendingPermits Golden Permit(s) (+${pendingPermits * 25}% permanent income). Resets cash & buildings."
+                    "Ready! Expand now for +$pendingPermits Golden Permit(s) (+${pendingPermits * 25}% permanent income). Resets cash, grid & buildings."
                 sheet.btnPrestige.isEnabled = true
                 sheet.btnPrestige.text = "Claim +$pendingPermits Permit(s) & Expand"
             } else {
@@ -472,7 +655,8 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                         row.btnClaimGoal.setOnClickListener {
                             if (engine.claimGoal(goal.id) != null) {
                                 buzz()
-                                binding.cityCanvas.spawnSparkles(2, 2, 0xFFFFD84D.toInt(), 16)
+                                val mid = s.gridSize / 2
+                                binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFD84D.toInt(), 16)
                                 storage.save(engine.state)
                                 updateHud()
                                 populate()
@@ -497,12 +681,15 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton("Expand!") { _, _ ->
                     engine.performPrestige()
+                    lastObservedTier = engine.getCityTier()
+                    binding.cityCanvas.activeDelivery = null
+                    binding.cityCanvas.resetCamera()
                     buzz()
                     binding.cityCanvas.spawnSparkles(2, 2, 0xFFFFE57F.toInt(), 24)
                     storage.save(engine.state)
                     dialog.dismiss()
+                    clearActiveModes()
                     updateHud()
-                    shopAdapter.refresh(engine.state, null)
                     Toast.makeText(this, "New District started with +$pending Golden Permit(s)!", Toast.LENGTH_LONG).show()
                 }
                 .show()
@@ -550,8 +737,11 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             .setPositiveButton("Reset") { _, _ ->
                 storage.clear()
                 engine = GameEngine()
+                lastObservedTier = engine.getCityTier()
                 binding.cityCanvas.cityState = engine.state
-                setBuildMode(null)
+                binding.cityCanvas.activeDelivery = null
+                binding.cityCanvas.resetCamera()
+                clearActiveModes()
                 updateTimeOfDayIcon()
                 updateHud()
             }
@@ -573,8 +763,9 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 )
                 .setPositiveButton("Awesome!") { _, _ ->
                     buzz()
-                    binding.cityCanvas.spawnFloatingText(2, 2, "+${NumberFormatter.formatMoney(earned)}", 0xFFFFE57F.toInt())
-                    binding.cityCanvas.spawnSparkles(2, 2, 0xFFFFD84D.toInt(), 18)
+                    val mid = engine.state.gridSize / 2
+                    binding.cityCanvas.spawnFloatingText(mid, mid, "+${NumberFormatter.formatMoney(earned)}", 0xFFFFE57F.toInt())
+                    binding.cityCanvas.spawnSparkles(mid, mid, 0xFFFFD84D.toInt(), 18)
                 }
                 .show()
         }
@@ -584,6 +775,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         val s = engine.state
         binding.tvCash.text = NumberFormatter.formatMoney(s.cash)
         binding.tvIncomeRate.text = "+${NumberFormatter.formatRate(engine.getCurrentIncomePerSec())}"
+        binding.tvCityTier.text = engine.getCityTier().displayName
 
         val rushMult = if (s.rushActiveRemainingSec > 0.0) CityEconomy.RUSH_MULTIPLIER else 1.0
         val activeMult = rushMult * engine.comboMultiplier
@@ -602,7 +794,22 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         }
 
         val builtCount = s.plots.count { it.buildingType != null }
-        binding.tvPlotCount.text = "$builtCount / ${s.plots.size} plots"
+        binding.tvPlotCount.text = "$builtCount / ${s.plots.size} (${s.gridSize}×${s.gridSize})"
+
+        // Expand Land button state
+        val expandCost = CityEconomy.getGridExpansionCost(s.gridSize)
+        if (expandCost == null) {
+            binding.btnExpandLand.visibility = View.GONE
+        } else {
+            binding.btnExpandLand.visibility = View.VISIBLE
+            val next = s.gridSize + 1
+            val canExpand = s.cash >= expandCost
+            binding.btnExpandLand.text = "Expand ${next}×${next} • ${NumberFormatter.formatMoney(expandCost)}"
+            binding.btnExpandLand.backgroundTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(this, if (canExpand) R.color.brand_teal else R.color.brand_navy)
+            )
+            binding.btnExpandLand.alpha = if (canExpand) 1f else 0.72f
+        }
 
         // Goal pill & trophy badge
         val claimable = CityGoals.getClaimableGoals(s)
@@ -628,20 +835,20 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
         when {
             s.rushActiveRemainingSec > 0.0 -> {
                 binding.btnRushHour.text = "×2 • ${s.rushActiveRemainingSec.roundToInt()}s"
-                binding.btnRushHour.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                binding.btnRushHour.backgroundTintList = ColorStateList.valueOf(
                     ContextCompat.getColor(this, R.color.brand_teal)
                 )
             }
             engine.isRushReady() -> {
                 binding.btnRushHour.text = getString(R.string.rush_ready)
-                binding.btnRushHour.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                binding.btnRushHour.backgroundTintList = ColorStateList.valueOf(
                     ContextCompat.getColor(this, R.color.brand_amber)
                 )
             }
             else -> {
                 val left = (CityEconomy.RUSH_CHARGE_DURATION_SEC - s.rushChargeSeconds).roundToInt().coerceAtLeast(1)
                 binding.btnRushHour.text = "Rush ${left}s"
-                binding.btnRushHour.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                binding.btnRushHour.backgroundTintList = ColorStateList.valueOf(
                     Color.parseColor("#CC1B2A3D")
                 )
             }

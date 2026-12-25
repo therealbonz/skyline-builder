@@ -34,6 +34,7 @@ class CityStorage(context: Context) {
 
         fun serialize(state: CityState): String {
             val root = JSONObject()
+            root.put("gridSize", state.gridSize)
             root.put("cash", state.cash)
             root.put("runEarnings", state.runEarnings)
             root.put("lifetimeEarnings", state.lifetimeEarnings)
@@ -41,6 +42,7 @@ class CityStorage(context: Context) {
             root.put("totalBuildingsBuilt", state.totalBuildingsBuilt)
             root.put("totalUpgrades", state.totalUpgrades)
             root.put("totalTaps", state.totalTaps)
+            root.put("totalGoldenDeliveries", state.totalGoldenDeliveries)
             root.put("rushChargeSeconds", state.rushChargeSeconds)
             root.put("rushActiveRemainingSec", state.rushActiveRemainingSec)
             root.put("timeOfDay", state.timeOfDay.name)
@@ -72,7 +74,11 @@ class CityStorage(context: Context) {
 
         fun deserialize(json: String): CityState {
             val root = JSONObject(json)
+            val savedGridSize = root.optInt("gridSize", CityState.DEFAULT_GRID_SIZE)
+                .coerceIn(CityState.DEFAULT_GRID_SIZE, CityState.MAX_GRID_SIZE)
+
             val state = CityState(
+                gridSize = savedGridSize,
                 cash = root.optDouble("cash", CityState.STARTING_CASH).coerceAtLeast(0.0),
                 runEarnings = root.optDouble("runEarnings", 0.0).coerceAtLeast(0.0),
                 lifetimeEarnings = root.optDouble("lifetimeEarnings", 0.0).coerceAtLeast(0.0),
@@ -80,11 +86,13 @@ class CityStorage(context: Context) {
                 totalBuildingsBuilt = root.optInt("totalBuildingsBuilt", 0).coerceAtLeast(0),
                 totalUpgrades = root.optInt("totalUpgrades", 0).coerceAtLeast(0),
                 totalTaps = root.optInt("totalTaps", 0).coerceAtLeast(0),
+                totalGoldenDeliveries = root.optInt("totalGoldenDeliveries", 0).coerceAtLeast(0),
                 rushChargeSeconds = root.optDouble("rushChargeSeconds", 0.0).coerceAtLeast(0.0),
                 rushActiveRemainingSec = root.optDouble("rushActiveRemainingSec", 0.0).coerceAtLeast(0.0),
                 timeOfDay = TimeOfDay.fromName(root.optString("timeOfDay", TimeOfDay.DAY.name)),
                 hapticsEnabled = root.optBoolean("hapticsEnabled", true),
-                lastSavedTimestampMs = root.optLong("lastSavedTimestampMs", 0L)
+                lastSavedTimestampMs = root.optLong("lastSavedTimestampMs", 0L),
+                plots = CityState.createEmptyGrid(savedGridSize)
             )
 
             val goalsArr = root.optJSONArray("claimedGoalIds")

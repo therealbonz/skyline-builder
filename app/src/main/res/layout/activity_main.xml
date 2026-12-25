@@ -191,7 +191,7 @@
         android:elevation="5dp"
         android:focusable="true"
         android:gravity="center_vertical"
-        android:maxWidth="280dp"
+        android:maxWidth="250dp"
         android:orientation="horizontal"
         android:paddingStart="12dp"
         android:paddingTop="6dp"
@@ -220,6 +220,26 @@
             android:textSize="12sp" />
     </LinearLayout>
 
+    <!-- City Tier Pill -->
+    <TextView
+        android:id="@+id/tvCityTier"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_hud_pill"
+        android:elevation="5dp"
+        android:fontFamily="sans-serif-bold"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:text="Hamlet"
+        android:textColor="@color/brand_teal_dark"
+        android:textSize="12sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topHud" />
+
     <!-- Rush Hour Floating Boost Button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnRushHour"
@@ -246,7 +266,29 @@
         app:layout_constraintBottom_toTopOf="@id/buildModeBanner"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- Build Mode Banner -->
+    <!-- Expand Land Floating Pill -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnExpandLand"
+        android:layout_width="wrap_content"
+        android:layout_height="42dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginBottom="10dp"
+        android:elevation="6dp"
+        android:fontFamily="sans-serif-bold"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minWidth="0dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="14dp"
+        android:text="Expand 6×6 • $2.50K"
+        android:textColor="@color/text_on_dark"
+        android:textSize="11sp"
+        app:backgroundTint="@color/brand_teal_dark"
+        app:cornerRadius="21dp"
+        app:layout_constraintBottom_toTopOf="@id/buildModeBanner"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Build / Move Mode Banner -->
     <LinearLayout
         android:id="@+id/buildModeBanner"
         android:layout_width="0dp"
@@ -310,13 +352,12 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="16dp"
-            android:paddingEnd="16dp"
+            android:paddingEnd="12dp"
             android:paddingBottom="6dp">
 
             <TextView
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:fontFamily="sans-serif-black"
                 android:letterSpacing="0.08"
                 android:text="@string/build_bar_title"
@@ -325,12 +366,33 @@
 
             <TextView
                 android:id="@+id/tvPlotCount"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:text="0 / 25 plots"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMoveTool"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:fontFamily="sans-serif-bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="12dp"
+                android:text="Move"
+                android:textSize="11sp"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/ic_move"
+                app:iconPadding="4dp"
+                app:iconSize="14dp"
+                app:iconTint="@color/text_primary" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
