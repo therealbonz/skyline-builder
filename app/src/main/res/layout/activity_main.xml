@@ -307,6 +307,29 @@
         app:layout_constraintBottom_toTopOf="@id/buildModeBanner"
         app:layout_constraintEnd_toEndOf="parent" />
 
+    <!-- Upgrade Cheapest Floating QoL Chip -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnUpgradeCheapest"
+        android:layout_width="wrap_content"
+        android:layout_height="38dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginBottom="6dp"
+        android:elevation="6dp"
+        android:fontFamily="sans-serif-bold"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minWidth="0dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="14dp"
+        android:text="↑ Cottage • $12"
+        android:textColor="@color/text_on_dark"
+        android:textSize="11sp"
+        android:visibility="gone"
+        app:backgroundTint="@color/brand_amber_dark"
+        app:cornerRadius="19dp"
+        app:layout_constraintBottom_toTopOf="@id/btnExpandLand"
+        app:layout_constraintStart_toStartOf="parent" />
+
     <!-- Expand Land Floating Pill -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnExpandLand"

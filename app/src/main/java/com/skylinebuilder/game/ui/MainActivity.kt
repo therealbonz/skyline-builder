@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
     private val handler = Handler(Looper.getMainLooper())
     private var lastTickMs = 0L
     private var autoSaveAccumSec = 0.0
+    private var passivePopupAccumSec = 0.0
     private var lastShopRefreshMs = 0L
     private var lastObservedTier: CityTier = CityTier.HAMLET
 
@@ -124,6 +125,28 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             if (now - lastShopRefreshMs > 450L) {
                 shopAdapter.refresh(engine.state, binding.cityCanvas.pendingBuildType)
                 lastShopRefreshMs = now
+            }
+
+            passivePopupAccumSec += dt
+            if (passivePopupAccumSec >= 2.4) {
+                passivePopupAccumSec = 0.0
+                val topPlot = engine.state.plots
+                    .filter { it.isBuilt }
+                    .maxByOrNull {
+                        CityEconomy.getPlotIncomePerSec(
+                            engine.state, it, engine.comboMultiplier, activeFestival = engine.activeFestival
+                        )
+                    }
+                if (topPlot != null) {
+                    val rate = CityEconomy.getPlotIncomePerSec(
+                        engine.state, topPlot, engine.comboMultiplier, activeFestival = engine.activeFestival
+                    )
+                    if (rate >= 0.5) {
+                        binding.cityCanvas.spawnPassiveCoinPopup(
+                            topPlot.row, topPlot.col, "+${NumberFormatter.formatMoney(rate * 2.4)}"
+                        )
+                    }
+                }
             }
 
             autoSaveAccumSec += dt
@@ -211,6 +234,29 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                 Toast.makeText(this, "Island expanded to $expandedTo×$expandedTo!", Toast.LENGTH_SHORT).show()
                 storage.save(engine.state)
                 updateHud()
+            }
+        }
+
+        binding.btnUpgradeCheapest.setOnClickListener {
+            val upgraded = engine.upgradeCheapest()
+            if (upgraded != null) {
+                val (plot, res) = upgraded
+                val name = plot.buildingType?.displayName ?: "Building"
+                buzz()
+                binding.cityCanvas.triggerBounce(plot.row, plot.col)
+                binding.cityCanvas.spawnSparkles(
+                    plot.row, plot.col, 0xFFFFD84D.toInt(),
+                    if (res.hitMilestone) 20 else 8
+                )
+                binding.cityCanvas.spawnFloatingText(
+                    plot.row, plot.col,
+                    if (res.hitMilestone) "Lv ${res.newLevel}! ×2!" else "$name Lv ${res.newLevel}!",
+                    0xFFFFE57F.toInt()
+                )
+                storage.save(engine.state)
+                updateHud()
+            } else {
+                Toast.makeText(this, "Save up to upgrade a building!", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -938,11 +984,13 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
             "Weather: ${engine.state.weatherType.label}",
             "Lighting: ${engine.state.timeOfDay.label}",
             hapticsLabel,
+            "Export Save Code",
+            "Import Save Code",
             "Reset Camera",
             "Reset City Save"
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle("Skyline Builder v1.2.0")
+            .setTitle("Skyline Builder v1.3.0")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showThemePickerDialog()
@@ -962,11 +1010,64 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
                         engine.state.hapticsEnabled = !engine.state.hapticsEnabled
                         storage.save(engine.state)
                     }
-                    4 -> binding.cityCanvas.resetCamera()
-                    5 -> confirmResetSave()
+                    4 -> showExportSaveDialog()
+                    5 -> showImportSaveDialog()
+                    6 -> binding.cityCanvas.resetCamera()
+                    7 -> confirmResetSave()
                 }
             }
             .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
+    private fun showExportSaveDialog() {
+        val code = CityStorage.exportSaveCode(engine.state)
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Skyline Builder Save", code))
+        Toast.makeText(this, "Save code copied to clipboard!", Toast.LENGTH_SHORT).show()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Export Save Code")
+            .setMessage("Copied to your clipboard. Save this string anywhere to back up or transfer your city (${code.length} chars).")
+            .setPositiveButton("Copy Again") { _, _ ->
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Skyline Builder Save", code))
+                Toast.makeText(this, "Copied!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
+    private fun showImportSaveDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Paste SKYL1:... save code"
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            minLines = 3
+            maxLines = 6
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Import Save Code")
+            .setMessage("Paste a backup code exported from Skyline Builder. This replaces your current city.")
+            .setView(input)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton("Import") { _, _ ->
+                val raw = input.text?.toString().orEmpty()
+                val restored = CityStorage.importSaveCode(raw)
+                if (restored == null) {
+                    Toast.makeText(this, "Invalid save code. Nothing was changed.", Toast.LENGTH_LONG).show()
+                } else {
+                    engine = GameEngine(restored)
+                    lastObservedTier = engine.getCityTier()
+                    binding.cityCanvas.cityState = engine.state
+                    binding.cityCanvas.activeDelivery = null
+                    binding.cityCanvas.activeFestival = null
+                    binding.cityCanvas.resetCamera()
+                    storage.save(engine.state)
+                    clearActiveModes()
+                    updateTimeOfDayIcon()
+                    updateHud()
+                    Toast.makeText(this, "City restored successfully!", Toast.LENGTH_LONG).show()
+                }
+            }
             .show()
     }
 
@@ -1047,6 +1148,17 @@ class MainActivity : AppCompatActivity(), CityCanvasView.Listener {
 
         val builtCount = s.plots.count { it.buildingType != null }
         binding.tvPlotCount.text = "$builtCount / ${s.plots.size} (${s.gridSize}×${s.gridSize})"
+
+        // Upgrade Cheapest floating QoL chip
+        val cheapest = engine.findCheapestUpgrade()
+        if (cheapest != null && s.cash >= cheapest.second) {
+            val (plot, cost) = cheapest
+            val labelName = plot.buildingType?.displayName ?: "Building"
+            binding.btnUpgradeCheapest.visibility = View.VISIBLE
+            binding.btnUpgradeCheapest.text = "↑ $labelName • ${NumberFormatter.formatMoney(cost)}"
+        } else {
+            binding.btnUpgradeCheapest.visibility = View.GONE
+        }
 
         // Expand Land button state
         val expandCost = CityEconomy.getGridExpansionCost(s.gridSize)

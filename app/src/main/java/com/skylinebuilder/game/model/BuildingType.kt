@@ -37,7 +37,7 @@ enum class BuildingType(
         baseCost = 220.0,
         baseIncomePerSec = 14.0,
         buildTimeSeconds = 5.0,
-        unlockLifetimeEarnings = 100.0,
+        unlockLifetimeEarnings = 150.0,
         accentColorHex = 0xFF4D9E7A
     ),
     WINDMILL(
@@ -47,7 +47,7 @@ enum class BuildingType(
         baseCost = 750.0,
         baseIncomePerSec = 45.0,
         buildTimeSeconds = 7.0,
-        unlockLifetimeEarnings = 500.0,
+        unlockLifetimeEarnings = 600.0,
         accentColorHex = 0xFF5D8AA8
     ),
     TOWNHOUSE(

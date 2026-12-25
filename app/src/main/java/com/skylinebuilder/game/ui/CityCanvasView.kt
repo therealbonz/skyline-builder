@@ -280,6 +280,22 @@ class CityCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun spawnPassiveCoinPopup(row: Int, col: Int, text: String) {
+        val (sx, sy) = plotToIslandLocal(row, col)
+        val jitterX = ((animTimeSec * 37f) % 1f - 0.5f) * tileHalfW * 0.45f
+        floatingTexts.add(
+            FloatingText(
+                x = sx + jitterX,
+                y = sy - tileHalfH * 1.6f,
+                text = text,
+                color = 0xFFB9FFD6.toInt(),
+                duration = 1.25f
+            )
+        )
+        if (floatingTexts.size > 40) floatingTexts.removeAt(0)
+        invalidate()
+    }
+
     fun spawnSparkles(row: Int, col: Int, color: Int = 0xFFFFD84D.toInt(), count: Int = 12) {
         val (sx, sy) = plotToIslandLocal(row, col)
         val cy = sy - tileHalfH * 0.9f
@@ -753,6 +769,113 @@ class CityCanvasView @JvmOverloads constructor(
             path.lineTo(oldLeftX, oldRightY)
             path.close()
             canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    private fun drawSkyTraffic(canvas: Canvas, timeOfDay: TimeOfDay, cityTier: CityTier) {
+        val w = width.toFloat().coerceAtLeast(1f)
+        val h = height.toFloat().coerceAtLeast(1f)
+        val isNight = timeOfDay == TimeOfDay.NIGHT
+
+        // Cute folded paper airplane gliding left-to-right on Town+ tiers
+        val pFrac = (animTimeSec * 0.065f) % 1.35f - 0.18f
+        val px = pFrac * w
+        val py = h * 0.24f + sin(animTimeSec * 1.8f) * 14f
+        strokePaint.color = Color.argb(if (isNight) 65 else 110, 255, 255, 255)
+        strokePaint.strokeWidth = 2f
+        for (i in 1..4) {
+            canvas.drawCircle(px - i * 16f, py + sin((animTimeSec - i * 0.22f) * 1.8f) * 14f * 0.8f, 2f, fillPaint.apply {
+                color = Color.argb(if (isNight) 70 else 120, 255, 255, 255)
+            })
+        }
+        path.reset()
+        path.moveTo(px + 14f, py)
+        path.lineTo(px - 12f, py - 8f)
+        path.lineTo(px - 6f, py + 2f)
+        path.close()
+        fillPaint.color = if (isNight) 0xFFD9E6FF.toInt() else 0xFFFFFFFF.toInt()
+        canvas.drawPath(path, fillPaint)
+        path.reset()
+        path.moveTo(px + 14f, py)
+        path.lineTo(px - 6f, py + 2f)
+        path.lineTo(px - 10f, py + 9f)
+        path.close()
+        fillPaint.color = if (isNight) 0xFFAABCE0.toInt() else 0xFFE2ECF7.toInt()
+        canvas.drawPath(path, fillPaint)
+
+        // Friendly cruising sky blimp on City+ tiers!
+        if (cityTier.level >= CityTier.CITY.level) {
+            val bFrac = 1.2f - ((animTimeSec * 0.028f) % 1.45f)
+            val bx = bFrac * w
+            val by = h * 0.17f + sin(animTimeSec * 0.9f) * 8f
+            // Hull
+            fillPaint.color = if (cityTier == CityTier.METROPOLIS) 0xFFF5B841.toInt() else 0xFFE06D53.toInt()
+            canvas.drawOval(bx - 28f, by - 12f, bx + 28f, by + 12f, fillPaint)
+            // Cream belly stripe
+            fillPaint.color = 0xFFFFF6E5.toInt()
+            canvas.drawRect(bx - 20f, by + 2f, bx + 20f, by + 6f, fillPaint)
+            // Tail fin
+            path.reset()
+            path.moveTo(bx + 20f, by - 4f)
+            path.lineTo(bx + 34f, by - 12f)
+            path.lineTo(bx + 32f, by + 2f)
+            path.close()
+            fillPaint.color = 0xFFC94F38.toInt()
+            canvas.drawPath(path, fillPaint)
+            // Gondola cabin
+            fillPaint.color = 0xFF34495E.toInt()
+            canvas.drawRoundRect(bx - 10f, by + 12f, bx + 8f, by + 19f, 3f, 3f, fillPaint)
+            if (isNight) {
+                val glow = 0.55f + 0.45f * sin(animTimeSec * 4.5f)
+                fillPaint.color = Color.argb((glow * 255).toInt(), 255, 224, 120)
+                canvas.drawCircle(bx - 24f, by, 4f, fillPaint)
+            }
+        }
+    }
+
+    private fun drawCliffWaterfall(canvas: Canvas, timeOfDay: TimeOfDay) {
+        val isNight = timeOfDay == TimeOfDay.NIGHT
+        val n = animatedGridSize
+        val pad = 0.66f
+        val rightX = originX + (n - 1f + 1f + pad * 0.6f) * tileHalfW
+        val rightY = originY + (n - 1f) * tileHalfH
+        val bottomX = originX
+        val bottomY = originY + (n - 1f) * 2f * tileHalfH + (1f + pad * 0.6f) * tileHalfH
+        val cliffDepth = tileHalfW * 1.18f
+
+        // Position waterfall 42% along the right cliff edge
+        val t = 0.42f
+        val wx = bottomX + (rightX - bottomX) * t
+        val wy = bottomY + (rightY - bottomY) * t
+        val streamW = (tileHalfW * 0.30f).coerceAtLeast(8f)
+        val dropH = cliffDepth * 1.48f
+
+        // Main tumbling water column
+        fillPaint.color = if (isNight) 0xFF3A8FB8.toInt() else 0xFF56C9F0.toInt()
+        canvas.drawRoundRect(wx - streamW * 0.5f, wy - 2f, wx + streamW * 0.5f, wy + dropH, streamW * 0.3f, streamW * 0.3f, fillPaint)
+
+        // Bright animated falling foam streaks
+        strokePaint.color = Color.argb(200, 232, 250, 255)
+        strokePaint.strokeWidth = (streamW * 0.16f).coerceAtLeast(1.6f)
+        for (i in 0 until 3) {
+            val f = ((animTimeSec * 1.55f + i * 0.33f) % 1f)
+            val sy = wy + f * (dropH - streamW * 0.7f)
+            val sx = wx + (i - 1) * streamW * 0.24f
+            canvas.drawLine(sx, sy, sx, sy + streamW * 0.55f, strokePaint)
+        }
+
+        // Crest foam lip on island edge
+        fillPaint.color = Color.argb(225, 240, 252, 255)
+        canvas.drawOval(wx - streamW * 0.6f, wy - streamW * 0.22f, wx + streamW * 0.6f, wy + streamW * 0.24f, fillPaint)
+
+        // Rising soft mist cloud puffs below the waterfall
+        for (i in 0 until 3) {
+            val m = ((animTimeSec * 0.85f + i * 0.33f) % 1f)
+            val mx = wx + (i - 1) * streamW * 0.45f
+            val my = wy + dropH - m * streamW * 0.55f
+            val alpha = ((1f - m) * (if (isNight) 110 else 175)).toInt()
+            fillPaint.color = Color.argb(alpha, 232, 248, 255)
+            canvas.drawCircle(mx, my, streamW * (0.34f + m * 0.45f), fillPaint)
         }
     }
 

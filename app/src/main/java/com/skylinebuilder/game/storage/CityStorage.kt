@@ -33,6 +33,34 @@ class CityStorage(context: Context) {
     companion object {
         private const val PREFS_NAME = "skyline_builder_save"
         private const val KEY_STATE = "city_state_v1"
+        private const val SAVE_CODE_PREFIX = "SKYL1:"
+
+        fun exportSaveCode(state: CityState): String {
+            val json = serialize(state)
+            val encoded = java.util.Base64.getEncoder().encodeToString(json.toByteArray(Charsets.UTF_8))
+            return "$SAVE_CODE_PREFIX$encoded"
+        }
+
+        fun importSaveCode(code: String): CityState? {
+            val trimmed = code.trim()
+            val payload = if (trimmed.startsWith(SAVE_CODE_PREFIX)) {
+                trimmed.removePrefix(SAVE_CODE_PREFIX)
+            } else {
+                trimmed
+            }
+            if (payload.isEmpty()) return null
+            return try {
+                val json = if (payload.startsWith("{")) {
+                    payload
+                } else {
+                    String(java.util.Base64.getDecoder().decode(payload), Charsets.UTF_8)
+                }
+                val parsed = deserialize(json)
+                if (parsed.plots.isEmpty()) null else parsed
+            } catch (_: Exception) {
+                null
+            }
+        }
 
         fun serialize(state: CityState): String {
             val root = JSONObject()

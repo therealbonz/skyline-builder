@@ -427,6 +427,30 @@ class GameEngine(
         return upgradeLevels(row, col, quote.levelsToBuy)
     }
 
+    /** Finds the built plot with the lowest single-level upgrade cost. */
+    fun findCheapestUpgrade(): Pair<PlotState, Double>? {
+        var bestPlot: PlotState? = null
+        var bestCost = Double.MAX_VALUE
+        for (plot in state.plots) {
+            val type = plot.buildingType ?: continue
+            if (!plot.isBuilt) continue
+            val cost = CityEconomy.getUpgradeCost(type, plot.level)
+            if (cost < bestCost) {
+                bestCost = cost
+                bestPlot = plot
+            }
+        }
+        return bestPlot?.let { it to bestCost }
+    }
+
+    /** Upgrades the cheapest built plot once, returning the plot and BulkUpgradeResult if bought. */
+    fun upgradeCheapest(): Pair<PlotState, BulkUpgradeResult>? {
+        val (plot, cost) = findCheapestUpgrade() ?: return null
+        if (state.cash < cost) return null
+        val res = upgradeLevels(plot.row, plot.col, 1)
+        return if (res.levelsBought > 0) plot to res else null
+    }
+
     fun demolish(row: Int, col: Int): Double {
         val plot = state.getPlot(row, col) ?: return 0.0
         if (plot.buildingType == null) return 0.0

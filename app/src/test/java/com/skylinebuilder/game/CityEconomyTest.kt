@@ -337,4 +337,28 @@ class CityEconomyTest {
         assertTrue(engine.performPrestige() > 0)
         assertEquals(1, engine.state.getPerkLevel(com.skylinebuilder.game.model.CityPerk.TAP_MASTERY))
     }
+
+    @Test
+    fun `upgrade cheapest picks lowest-cost built plot and upgrades it`() {
+        val engine = GameEngine(CityState(cash = 500.0))
+        val cottage = engine.build(BuildingType.COTTAGE, 0, 0)!!
+        engine.build(BuildingType.BAKERY, 1, 1)
+        repeat(4) { engine.tick(1.0) } // finish bakery
+
+        val cheapest = engine.findCheapestUpgrade()
+        assertNotNull(cheapest)
+        assertEquals(0, cheapest!!.first.row)
+        assertEquals(0, cheapest.first.col)
+
+        val result = engine.upgradeCheapest()
+        assertNotNull(result)
+        assertEquals(2, cottage.level)
+        assertEquals(1, result!!.second.levelsBought)
+    }
+
+    @Test
+    fun `save code export and import reject malformed input safely`() {
+        assertNull(com.skylinebuilder.game.storage.CityStorage.importSaveCode(""))
+        assertNull(com.skylinebuilder.game.storage.CityStorage.importSaveCode("SKYL1:not-valid-base64!!!"))
+    }
 }
